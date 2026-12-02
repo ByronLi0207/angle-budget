@@ -6,9 +6,9 @@ focal <- read.csv("validation/focal.csv")
 repeated <- read.csv("validation/repeated-designs.csv")
 stopifnot(nrow(focal) == 1L)
 
-# The same calculated local curve is used in the inset and the cover.
-cap <- max(1.2, 2.2 * focal$doubling_deg)
-angles <- seq(0, cap, length.out = 241L)
+# Compute the local curve used in the width plot inset.
+inset_end <- max(.8, 1.47 * focal$doubling_deg)
+angles <- seq(0, inset_end, length.out = 161L)
 risk <- focal$aligned + (focal$risk_90 - focal$aligned) * sin(angles * pi / 180)^2
 twice <- 2 * focal$aligned
 
@@ -41,14 +41,13 @@ text(1.065, .53, focal_labels[3L], adj = c(0, .5), col = ink, cex = 1.06)
 # The inset occupies the upper-right area above the width curves.
 par(fig = c(.654, .918, .574, .785), mar = rep(0, 4), new = TRUE)
 plot.new()
-inset_end <- max(.8, 1.47 * focal$doubling_deg)
 inset_limit <- focal$aligned + (focal$risk_90 - focal$aligned) * sin(inset_end * pi / 180)^2
 plot.window(c(0, inset_end), c(0, inset_limit * 1.06))
 rect(-.16 * inset_end, -.28 * inset_limit, 1.09 * inset_end, 1.19 * inset_limit,
      col = "white", border = NA, xpd = NA)
 abline(h = c(focal$aligned, twice), col = grid_color, lty = 3)
 segments(focal$doubling_deg, 0, focal$doubling_deg, twice, col = neutral, lty = 3)
-lines(angles[angles <= inset_end], risk[angles <= inset_end], col = blue, lwd = 1.9)
+lines(angles, risk, col = blue, lwd = 1.9)
 points(c(0, focal$doubling_deg), c(focal$aligned, twice), pch = 19, cex = .91,
        col = c(ink, blue), xpd = NA)
 axis(1L, at = c(0, focal$doubling_deg),
@@ -58,27 +57,6 @@ axis(2L, at = c(focal$aligned, twice), labels = sprintf("%.2f", c(focal$aligned,
      col = NA, cex.axis = .94, col.axis = muted, las = 1, line = -.6)
 mtext("Doubling at p = n", side = 3, line = .12, adj = 0, cex = 1.04,
       font = 2, col = ink)
-invisible(dev.off())
-
-begin_figure("validation/cover.png",
-  sprintf("A tilt of about %.2f° can double noise risk\nat the interpolation threshold.", focal$doubling_deg),
-  sprintf("Noise variance for one simulated Gaussian design with p = n = %d", focal$n),
-  sprintf("The leading test directions rotate at a fixed eigenvalue floor of %.3f.", focal$low),
-  "validation/focal.csv", tall = TRUE)
-plot.window(c(0, cap), c(0, max(risk) * 1.06))
-draw_axes(pretty(c(0, cap), 6), pretty(c(0, max(risk)), 5),
-  x_title = "Maximum principal angle (degrees)", y_title = "Prediction-noise risk", tick_size = 1.15)
-lines(angles, risk, col = blue, lwd = 3.1)
-segments(0, twice, focal$doubling_deg, twice, col = neutral, lty = 2, lwd = 1.4)
-segments(focal$doubling_deg, 0, focal$doubling_deg, twice, col = neutral, lty = 2, lwd = 1.4)
-points(c(0, focal$doubling_deg), c(focal$aligned, twice),
-       col = c(ink, blue), pch = 19, cex = 1.25, xpd = NA)
-text(.03 * cap, focal$aligned * .86, sprintf("Aligned · %.2f", focal$aligned),
-     adj = c(0, 1), cex = 1.25, col = ink)
-text(focal$doubling_deg + .022 * cap, twice * .88,
-     sprintf("Double risk · %.2f", twice), adj = c(0, 1), cex = 1.25, font = 2, col = blue)
-text(focal$doubling_deg + .022 * cap, .87, sprintf("%.3f°", focal$doubling_deg),
-     adj = c(0, .5), cex = 1.13, col = blue, font = 2)
 invisible(dev.off())
 
 anchor <- widths[widths$p == widths$n, ]

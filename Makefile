@@ -1,5 +1,11 @@
 R ?= Rscript
 NODE ?= node
+UV ?= uv
+
+export UV_CACHE_DIR ?= $(CURDIR)/.uv-cache
+export MPLCONFIGDIR ?= $(CURDIR)/.mpl-cache
+export UV_PYTHON_DOWNLOADS := never
+export PYTHONDONTWRITEBYTECODE := 1
 
 export OPENBLAS_NUM_THREADS := 1
 export VECLIB_MAXIMUM_THREADS := 1
@@ -18,8 +24,10 @@ endif
 all:
 	$(R) --vanilla scripts/reproduce.R
 	$(R) --vanilla scripts/target-case.R
+	$(R) --vanilla scripts/target-power.R
 	$(R) --vanilla scripts/measured-shift.R
 	$(R) --vanilla scripts/figures.R
+	$(UV) run --locked --offline python scripts/make-cover.py
 	$(MAKE) test PARITY_ARGS=--report
 
 test:

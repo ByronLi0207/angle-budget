@@ -20,3 +20,16 @@ error <- tryCatch(reference_envelope(wide, diag(5)[, 5, drop = FALSE], 0.2, 2, 8
                   error = conditionMessage)
 stopifnot(is.character(error), grepl("retained", error))
 cat("PASS arbitrary reference bounds handle zero, flat and out-of-space cases\n")
+
+test_tiny_reference_angle <- function(singular_values, degrees) {
+  design <- design_spectrum(diag(singular_values), rank_tolerance = 0)
+  bounds <- reference_envelope(design, matrix(c(1, 0), 2), 0, 1, degrees)
+  witness <- sum((bounds$candidate / singular_values)^2)
+  analytic <- angle_risk(risk_components(design, 1, 0, 1), degrees)
+  stopifnot(witness > 1e-50, abs(bounds$candidate_risk / witness - 1) < 1e-12,
+            abs(bounds$upper / analytic - 1) < 1e-12,
+            bounds$lower <= bounds$upper * (1 + 1e-12))
+}
+test_tiny_reference_angle(c(1e150, 1e-150), 1e-170 * 180 / pi)
+test_tiny_reference_angle(c(2^535, 2^-498), 1e-170)
+cat("PASS tiny-angle reference bounds preserve representable weighted risk\n")

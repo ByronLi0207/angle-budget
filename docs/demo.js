@@ -163,56 +163,68 @@
   function drawProfile(width) {
     if (width <= 0 || profile === null) return;
     profileWidth = width;
-    const height = 205;
-    const left = 5;
-    const right = width - 5;
-    const top = 25;
+    const height = 230;
+    const left = 46;
+    const right = width - 12;
+    const top = 35;
     const bottom = height - 46;
-    const { doubling, endDegrees, values } = profile;
-    const aligned = values[0].risk;
-    const endRisk = values[values.length - 1].risk;
+    const { terms, degrees, doubling, endDegrees, values } = profile;
+    const { aligned } = terms;
     const reachesDouble = doubling !== null && doubling <= cap;
-    const x = degrees => left + degrees * (right - left) / endDegrees;
-    const y = risk => bottom - 5 - (risk / aligned - 1) * (bottom - top - 5);
+    const extent = Math.max(degrees, endDegrees);
+    const samples = extent === endDegrees ? values : values.map((_, i) => {
+      const angle = extent * i / (values.length - 1);
+      return { degrees: angle, risk: riskAt(terms, angle) };
+    });
+    const endRisk = riskAt(terms, extent);
+    const multiple = Math.max(2, endRisk / aligned);
+    const x = angle => left + angle * (right - left) / extent;
+    const y = risk => bottom - Math.log(risk / aligned) * (bottom - top) / Math.log(multiple);
     const blue = '#006699';
-    const lastLabel = reachesDouble ? 'doubled' : 'at cap';
-    const angleLabel = (reachesDouble && endDegrees !== Number(endDegrees.toFixed(2)) ? '≈' : '') +
-      angleText(endDegrees);
-    const endY = y(endRisk);
-    const startY = y(aligned);
-    const guideY = y(2 * aligned);
+    const currentRisk = riskAt(terms, degrees);
 
     profileSvg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
     profileSvg.replaceChildren();
     addSvg(profileSvg, 'title', { id: 'profile-svg-title' }, 'Worst-case risk at interpolation by angle cap');
     addSvg(profileSvg, 'desc', { id: 'profile-svg-description' },
-      'The curve starts at ' + fmt(aligned) + ' for zero rotation and reaches ' + fmt(endRisk) +
-      ' at ' + anglePhrase(endDegrees) + '.' + (reachesDouble ? ' This is double the aligned risk.' : ''));
-    if (reachesDouble) {
+      'At zero rotation the risk is ' + fmt(aligned) + '. At the selected angle of ' + anglePhrase(degrees) +
+      ' the risk is ' + fmt(currentRisk) + '.' +
+      (reachesDouble ? ' The curve first doubles at ' + anglePhrase(doubling) + '.' : '') +
+      ' The vertical axis uses a logarithmic scale.');
+    const grid = [1, 2];
+    for (let tick = 10; tick <= multiple; tick *= 10) grid.push(tick);
+    for (const tick of grid) {
+      const gridY = y(tick * aligned);
       addSvg(profileSvg, 'line', {
-        x1: left, y1: guideY, x2: right, y2: guideY, stroke: '#b3b3b3', 'stroke-dasharray': '3 4',
+        x1: left, y1: gridY, x2: right, y2: gridY, stroke: tick === 1 ? '#989fa5' : '#d8dee4',
       });
+      addSvg(profileSvg, 'text', { x: left - 6, y: gridY + 4, 'text-anchor': 'end' }, tick + '×');
     }
-    addSvg(profileSvg, 'line', {
-      x1: left, y1: bottom, x2: right, y2: bottom, stroke: '#989fa5',
-    });
-    addSvg(profileSvg, 'line', {
-      x1: right, y1: endY, x2: right, y2: bottom, stroke: '#989fa5', 'stroke-dasharray': '3 4',
-    });
     addSvg(profileSvg, 'polyline', {
-      points: values.map(({ degrees, risk }) => x(degrees).toFixed(2) + ',' + y(risk).toFixed(2)).join(' '),
+      points: samples.map(point => x(point.degrees).toFixed(2) + ',' + y(point.risk).toFixed(2)).join(' '),
       fill: 'none', stroke: blue, 'stroke-width': '2.3',
     });
-    addSvg(profileSvg, 'circle', { cx: left, cy: startY, r: 3.5, fill: '#333333' });
-    addSvg(profileSvg, 'circle', { cx: right, cy: endY, r: 3.5, fill: blue });
-    addSvg(profileSvg, 'text', {
-      x: left, y: startY - 12, class: 'profile-direct',
-    }, fmt(aligned) + ' aligned');
-    addSvg(profileSvg, 'text', {
-      x: right, y: endY - 12, 'text-anchor': 'end', class: 'profile-direct', style: 'fill:' + blue,
-    }, fmt(endRisk) + ' ' + lastLabel);
-    addSvg(profileSvg, 'text', { x: left, y: bottom + 19 }, '0°');
-    addSvg(profileSvg, 'text', { x: right, y: bottom + 19, 'text-anchor': 'end' }, angleLabel);
+    if (reachesDouble) {
+      const doubleX = x(doubling);
+      const doubleY = y(2 * aligned);
+      const labelLeft = doubleX > right - 144;
+      addSvg(profileSvg, 'line', {
+        x1: doubleX, y1: doubleY, x2: doubleX, y2: bottom, stroke: '#989fa5', 'stroke-dasharray': '3 4',
+      });
+      addSvg(profileSvg, 'circle', { cx: doubleX, cy: doubleY, r: 3.5, fill: blue });
+      addSvg(profileSvg, 'text', {
+        x: doubleX + (labelLeft ? -7 : 7), y: doubleY - 8,
+        'text-anchor': labelLeft ? 'end' : 'start', class: 'profile-direct', style: 'fill:' + blue,
+      }, fmt(2 * aligned) + ' at ≈' + angleText(doubling));
+    }
+    addSvg(profileSvg, 'circle', { cx: left, cy: bottom, r: 3.5, fill: '#333333' });
+    addSvg(profileSvg, 'circle', {
+      id: 'profile-current', cx: x(degrees), cy: y(currentRisk), r: 5.2,
+      fill: 'white', stroke: blue, 'stroke-width': '2',
+    });
+    addSvg(profileSvg, 'text', { x: left, y: top - 14, class: 'axis-title' }, 'Risk relative to alignment (log scale)');
+    addSvg(profileSvg, 'text', { x: left, y: bottom + 19 }, '0° · ' + fmt(aligned) + ' aligned');
+    addSvg(profileSvg, 'text', { x: right, y: bottom + 19, 'text-anchor': 'end' }, angleText(extent));
     addSvg(profileSvg, 'text', {
       x: (left + right) / 2, y: height - 5, 'text-anchor': 'middle',
     }, 'Angle cap');
@@ -235,8 +247,8 @@
     const outcome = targetCrossing(terms, multiplier, cap);
     targetAngle = outcome.degrees;
     jump.disabled = targetAngle === null;
-    jump.textContent = outcome.kind === 'baseline' ? 'Show aligned risk' :
-      multiplier === 2 ? 'Show doubling' : 'Show target angle';
+    jump.textContent = outcome.kind === 'baseline' ? 'Set angle to zero' :
+      multiplier === 2 ? 'Set angle to doubling' : 'Set angle to target';
     targetInput.setAttribute('aria-invalid', String(outcome.kind === 'invalid'));
     let message = '';
     switch (outcome.kind) {
@@ -269,7 +281,7 @@
     const floor = floorInput.valueAsNumber;
     const multiplier = targetInput.valueAsNumber;
     const terms = riskTerms(focus, k, floor);
-    profile = doublingProfile(terms, cap);
+    profile = { ...doublingProfile(terms, cap), terms, degrees };
     showTarget(terms, multiplier);
     byId('angle-value').value = angleText(degrees);
     byId('floor-value').value = fmt(floor, 3);
@@ -287,8 +299,9 @@
       };
     });
     const worst = plotRows[focusIndex].worst;
-    byId('figure-title').textContent = `Risk across model widths at ${anglePhrase(degrees)}`;
-    byId('readout').textContent = `At p = n, the worst risk is ${fmt(worst / terms.aligned)}× the aligned risk of ${fmt(terms.aligned)}. The test eigenvalues are ${fmt(terms.high, 3)} (×${k}) and ${fmt(floor, 3)} (×${n - k}).`;
+    byId('figure-title').textContent = `The interpolation peak at ${anglePhrase(degrees)}`;
+    byId('readout').textContent = `At p = n and a cap of ${anglePhrase(degrees)}, worst-case risk is ${fmt(worst)}, or ${fmt(worst / terms.aligned)}× the aligned risk.`;
+    byId('test-spectrum').textContent = `At p = n, the test eigenvalues are ${fmt(terms.high, 3)} (×${k}) and ${fmt(floor, 3)} (×${n - k}).`;
     draw(svg.clientWidth);
     drawProfile(profileSvg.clientWidth);
     updateFigureTable();
@@ -362,14 +375,10 @@
     render();
   });
   byId('reset').addEventListener('click', reset);
-  settings.addEventListener('toggle', () => {
-    if (settings.open) settings.append(threshold);
-    else figure.querySelector('.figure-tools').after(threshold);
-  });
   byId('plot-data').addEventListener('toggle', updateFigureTable);
-  byId('figure-subtitle').textContent = 'Prediction-noise risk across widths in a nested Gaussian design (n = ' + n + ')';
   figure.hidden = false;
-  byId('plot-data').hidden = false;
+  settings.hidden = false;
+  byId('width-comparison').hidden = false;
   reset();
 
   const observer = new ResizeObserver(() => {

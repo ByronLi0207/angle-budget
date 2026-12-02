@@ -189,6 +189,20 @@ The second direct limit uses the trace energy from raw projected features. For i
 
 For a fixed linear estimator with coefficient map $L_\lambda$ and a nonzero signal $\beta$, add the squared target prediction bias $\| (L_\lambda X-I)\beta\|_{\Sigma_{\rm tar}}^2$ to $\sigma^2\operatorname{tr}(\Sigma_{\rm tar} L_\lambda L_\lambda^\top)$. The angular certificate above concerns the noise variance. The signal example compares fixed estimators on total excess risk and shows how shrinkage bias can change their ordering.
 
+### Estimating the spectral allowance on a separate sample
+
+Suppose the nominal high and low levels are fixed. In this comparison the nominal projector is onto the leading population eigenspace of $\Sigma_{\rm tar}$. Let its ordered eigenvalues be $\lambda_i$, the corresponding nominal levels be $\lambda_i^0$, and the sample eigenvalues on an independent residual batch be $\widehat\lambda_i$. Then the residual is $\max_i |\lambda_i-\lambda_i^0|$ because the two matrices share an eigenbasis.
+
+For $N_e$ Gaussian rows of dimension $p$ with known mean zero and error budget $\alpha_e$, set
+
+$$
+b=\sqrt{p/N_e}+\sqrt{2\log(2/\alpha_e)/N_e}.
+$$
+
+When $b<1$, apply the two-sided Gaussian singular-value bounds to the $N_e$ by $p$ standard normal matrix before multiplying by the covariance square root. By congruence, the sample second moment lies between $(1-b)^2\Sigma_{\rm tar}$ and $(1+b)^2\Sigma_{\rm tar}$ in the positive semidefinite order, with probability at least $1-\alpha_e$. The eigenvalue min–max principle yields simultaneous bounds $L_i=\widehat\lambda_i/(1+b)^2$ and $U_i=\widehat\lambda_i/(1-b)^2$. [Vershynin, Corollary 5.35](https://arxiv.org/pdf/1011.3027#page=21)
+
+Use the residual allowance $\widehat\eta=\max_i\max(|L_i-\lambda_i^0|,|U_i-\lambda_i^0|)$ on the independent angle sample. Conditional on the residual sample and on its coverage event, the angle guarantee holds at its allocated error level $\alpha_a$. The union bound gives overall coverage at least $1-\alpha_e-\alpha_a$. The power study uses an equal split of the error budget and shows the effect of this simultaneous interval on clearance. The measured-predictor experiment instead uses an empirical residual on a disjoint subset and makes no population coverage claim. [Power study](../validation/README.md#calibration-power-across-spectra)
+
 ## Scope and precedents
 
 The angular envelope is a conditional stress test and an existence statement about the most adverse allowed direction. The choice and frequency of across-design or target-domain shifts depend on the sampling model. The isotropic curve provides a risk scale across widths. Small singular values make the risk and threshold sensitive to design perturbations and to whether a numerical cutoff drops weak directions.

@@ -20,7 +20,8 @@ reference_envelope <- function(design, reference, low, high, degrees) {
   scaled_sd <- sqrt(delta) * (sqrt(design$noise_variance) / design$singular_values)
   weights <- scaled_sd^2
   fixed <- scaled_total_risk(levels, low)
-  reference_mass <- sum(weights * rowSums(origin^2))
+  weighted_origin <- sweep(origin, 1L, scaled_sd, "*")
+  reference_mass <- scaled_sum_squares(weighted_origin)
   base <- fixed + reference_mass
   spread <- max(weights) - min(weights)
   coupling <- crossprod(complement, sweep(origin, 1L, weights, "*"))
@@ -31,11 +32,14 @@ reference_envelope <- function(design, reference, low, high, degrees) {
 
   theta <- degrees * pi / 180
   q <- min(theta, pi / 4)
-  rotated_mass <- sum(weights * rowSums(direction^2))
-  feasible_risk <- base + sin(2 * q) * cross_strength +
-    sin(q)^2 * (rotated_mass - reference_mass)
+  weighted_direction <- sweep(direction, 1L, scaled_sd, "*")
+  feasible_risk <- fixed + scaled_sum_squares(
+    cos(q) * weighted_origin + sin(q) * weighted_direction
+  )
   candidate <- reference * cos(q) + (design$v %*% direction) * sin(q)
-  block_upper <- base + sin(2 * q) * cross_strength + (sin(theta)^2 * spread) * k
+  # Apply the spectral scale before squaring a tiny angular displacement.
+  diagonal_gain <- (sin(theta) * sqrt(spread) * sqrt(k))^2
+  block_upper <- base + sin(2 * q) * cross_strength + diagonal_gain
   projector_upper <- base + (sin(theta) * spread) * k
   global_upper <- angle_risk(levels, 90)
 

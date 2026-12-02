@@ -2,6 +2,7 @@
 # Run from the repository root: Rscript --vanilla scripts/target-case.R
 source("R/angle-budget.R")
 source("R/target-screen.R")
+source("R/reference-budget.R")
 RNGkind("Mersenne-Twister", "Inversion", "Rejection")
 
 degrees_to_radians <- function(degrees) degrees * pi / 180
@@ -43,7 +44,6 @@ x <- sweep(matrix(rnorm(n * p), n, p), 2L, c(80, 80, rep(1, p - k)), "*")
 design <- design_spectrum(x)
 stopifnot(design$rank == p)
 strong_basis <- design$v[, seq_len(k), drop = FALSE]
-source_complement <- design$v[, -seq_len(k), drop = FALSE]
 terms <- risk_components(design, k, low)
 fitter <- function(weights) sweep(design$v, 2L, weights, "*") %*% t(design$u)
 minimum <- minimum_norm_operator(design)
@@ -62,22 +62,20 @@ stopifnot(is.finite(budget), is.finite(corrected_budget), corrected_budget < bud
 largest_angle <- function(reference, candidate) max(principal_angles(reference, candidate))
 mcse <- function(loss) sd(loss) / sqrt(length(loss))
 calibration_certificates <- function(features) {
-  draws <- nrow(features)
-  projected <- features %*% source_complement
-  moment <- crossprod(projected / sqrt(draws))
-  angles <- c(
-    gaussian_singular_value = gaussian_angle_upper(
-      moment, draws, low, high, residual_limit, angle_alpha, bound = "singular-value"),
-    gaussian_chi_square = gaussian_angle_upper(
-      moment, draws, low, high, residual_limit, angle_alpha)
-  )
-  risks <- vapply(angles, function(a) target_risk_upper(terms, a, residual_limit), numeric(1L))
-  prediction_features <- project_target_features(features, minimum)
+  screen <- function(bound) {
+    gaussian_target_screen(features, design, k, low, residual_limit, risk_cap,
+                           known_zero_mean = TRUE, high = high, alpha = angle_alpha,
+                           bound = bound)
+  }
+  certificates <- list(gaussian_singular_value = screen("singular-value"),
+                       gaussian_chi_square = screen("chi-square"))
+  angles <- vapply(certificates, function(s) s$upper_angle, numeric(1L))
+  risks <- vapply(certificates, function(s) s$upper_risk, numeric(1L))
   risks <- c(risks,
-             direct_bonferroni = projected_gaussian_risk_upper(
-               prediction_features, angle_alpha, "bonferroni"),
-             direct_weighted_chi_square = projected_gaussian_risk_upper(
-               prediction_features, angle_alpha, "weighted-chi-square"))
+    direct_bonferroni = gaussian_risk_upper(features, minimum, angle_alpha, "bonferroni"),
+    direct_weighted_chi_square = gaussian_risk_upper(
+      features, minimum, angle_alpha, "weighted-chi-square")
+  )
   list(angles = angles, risks = risks)
 }
 
@@ -129,12 +127,8 @@ summarize_target <- function(scenario, seed) {
   extra <- t(rotate(population_basis, spectrum, certificate_size - calibration_size))
   certificate_samples <- rbind(calibration, extra)
   certificates <- calibration_certificates(certificate_samples)
-  certificate <- gaussian_target_screen(certificate_samples, design, k, low,
-                                        residual_limit, risk_cap, known_zero_mean = TRUE,
-                                        high = high, alpha = angle_alpha)
-  upper_angle <- certificate$upper_angle
-  upper_risk <- certificate$upper_risk
-  stopifnot(isTRUE(all.equal(upper_risk, unname(certificates$risks["gaussian_chi_square"]))))
+  upper_angle <- unname(certificates$angles["gaussian_chi_square"])
+  upper_risk <- unname(certificates$risks["gaussian_chi_square"])
   min_interval <- gaussian_risk_interval(t(target_x), minimum, holdout_alpha / 2)
   ridge_interval <- gaussian_risk_interval(t(target_x), ridge, holdout_alpha / 2)
 
@@ -144,7 +138,7 @@ summarize_target <- function(scenario, seed) {
               abs(mean(loss_ridge) - exact_ridge) / mcse(loss_ridge),
               abs(mean(loss_diff) - (exact_min - exact_ridge)) / mcse(loss_diff))
   stopifnot(all(errors < 4.8))
-  cleared <- certificate$clear
+  cleared <- upper_risk <= risk_cap
   ridge_confirmed <- min_interval["lower"] > risk_cap && ridge_interval["upper"] <= risk_cap
   min_confirmed <- min_interval["upper"] <= risk_cap
   screen <- if (cleared) "certified within cap" else "compare on holdout"
@@ -273,48 +267,48 @@ unequal_angles <- list(c(1, 0.5) * (budget + 0.025), c(0.5, 1) * (budget + 0.18)
 boundary_settings <- c(equal_angles, unequal_angles)
 boundary <- do.call(rbind, lapply(boundary_settings, near_boundary, repetitions = 400L))
 
-# A non-invariant reference: top eigenspace estimated on the shifted calibration set.
+# A non-invariant reference: top eigenspace estimated on shifted calibration rows.
+# Check the public interface against explicit risks and a trace expansion.
 set.seed(20261206)
 b <- shifted$reference
-c <- shifted$complement
-cross_block <- crossprod(c, m %*% b)
-polar <- svd(cross_block)
+complement <- shifted$complement
+polar <- svd(crossprod(complement, m %*% b))
 q <- polar$u %*% t(polar$v)
+tangent <- complement %*% q
 gradient_norm <- sum(polar$d)
-spread <- max(design$weights) - min(design$weights)
 delta <- high - low
 slope <- 2 * delta * gradient_norm
 base <- trace_product(low * eye + delta * tcrossprod(b), m)
 local_checks <- lapply(c(0, 0.002, 0.02, 0.2, 2, 10, 30, 60, 90), function(degrees) {
   theta <- degrees_to_radians(degrees)
   alpha <- min(theta, pi / 4)
-  candidate <- b * cos(alpha) + (c %*% q) * sin(alpha)
-  candidate_risk <- trace_product(low * eye + delta * tcrossprod(candidate), m)
+  envelope <- reference_envelope(design, b, low, high, degrees)
+  candidate_risk <- trace_product(low * eye + delta * tcrossprod(envelope$candidate), m)
   candidate_delta <- delta * (sin(2 * alpha) * gradient_norm +
-    sin(alpha)^2 * (sum((c %*% q) * (m %*% (c %*% q))) - sum(b * (m %*% b))))
-  allowance <- delta * k * spread
-  upper <- base + delta * sin(2 * alpha) * gradient_norm + allowance * sin(theta)^2
-  projector_upper <- base + allowance * sin(theta)
-  global_upper <- low * sum(diag(m)) + delta * sum(tail(design$weights, k))
-  best_upper <- min(upper, projector_upper, global_upper)
-  stopifnot(abs((candidate_risk - base) - candidate_delta) < 1e-9)
-  stopifnot(abs(largest_angle(b, candidate) - alpha * 180 / pi) < 2e-6)
-  stopifnot(candidate_risk <= best_upper + 1e-9)
+    sin(alpha)^2 * (sum(tangent * (m %*% tangent)) - sum(b * (m %*% b))))
+  stopifnot(abs(envelope$baseline - base) < 1e-9,
+            abs(envelope$derivative_per_radian - slope) < 1e-9,
+            abs(envelope$candidate_risk - candidate_risk) < 1e-9,
+            abs((candidate_risk - base) - candidate_delta) < 1e-9,
+            abs(largest_angle(b, envelope$candidate) - alpha * 180 / pi) < 2e-6,
+            candidate_risk <= envelope$upper + 1e-9)
   samples <- replicate(128, {
     top_rotation <- qr.Q(qr(matrix(rnorm(k^2), k, k)))
     bottom_rotation <- qr.Q(qr(matrix(rnorm((p - k) * k), p - k, k)))
     angles <- runif(k, 0, theta)
     v <- sweep(b %*% top_rotation, 2L, cos(angles), "*") +
-      sweep(c %*% bottom_rotation, 2L, sin(angles), "*")
+      sweep(complement %*% bottom_rotation, 2L, sin(angles), "*")
     risk <- trace_product(low * eye + delta * tcrossprod(v), m)
-    stopifnot(largest_angle(b, v) <= degrees + 2e-6, risk <= best_upper + 1e-9)
+    stopifnot(largest_angle(b, v) <= degrees + 2e-6, risk <= envelope$upper + 1e-9)
     risk
   })
-  data.frame(degrees, base, upper, projector_upper, global_upper, best_upper, candidate_risk,
+  data.frame(degrees, base, upper = envelope$block_upper,
+    projector_upper = envelope$projector_upper, global_upper = envelope$global_upper,
+    best_upper = envelope$upper, candidate_risk,
     largest_sampled_risk = max(samples), draws = length(samples),
-    predicted_derivative_per_radian = slope,
+    predicted_derivative_per_radian = envelope$derivative_per_radian,
     candidate_secant_per_radian = if (theta > 0) candidate_delta / theta else NA_real_,
-    candidate_gap = upper - candidate_risk)
+    candidate_gap = envelope$block_upper - candidate_risk)
 })
 local_checks <- do.call(rbind, local_checks)
 stopifnot(abs(local_checks$candidate_secant_per_radian[2L] / slope - 1) < 0.001)

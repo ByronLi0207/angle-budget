@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Scale projected Gaussian moments and small off-axis rotations before squaring to preserve representable risk contributions.
+- Validate arbitrary-reference bounds through the public interface and test severe rectangular design conditioning.
+- Compare Gaussian calibration power across source spectra, sample sizes, and residual shapes, with a separate Gaussian residual fit.
+- Repeat the measured-covariate comparison across disjoint within-partition roles and report when the common-spectrum bound reduces to its global ceiling.
+- Give the angle curve the primary position in the interactive article and regenerate the cover with the pinned plotting template.
+
 - Build under a UTF-8 locale so figure text and demo labels are identical when `make all` runs from a C-locale shell.
 - Preserve resolved weak covariance pivots with compensated arithmetic and avoid subnormal scaling loss.
 - Compute direct Gaussian risk bounds on the feature projections and compare a weighted chi-square bound.

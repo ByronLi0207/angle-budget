@@ -24,48 +24,62 @@ gaussian_angle_upper <- function(sample_complement, draws, low, high, residual_o
                                  alpha = 0.025, bound = c("chi-square", "singular-value")) {
   bound <- match.arg(bound)
   finite_matrix(sample_complement, "sample_complement")
+  if (nrow(sample_complement) != ncol(sample_complement) || !isSymmetric(sample_complement)) {
+    stop("need a symmetric complement matrix", call. = FALSE)
+  }
+  sample_sd <- complement_peak_sd(sample_complement)
+  gaussian_angle_from_sd(sample_sd, nrow(sample_complement), draws, low, high,
+                         residual_op, alpha, bound)
+}
+
+complement_peak_sd <- function(moment) {
+  scale <- max(abs(moment))
+  if (scale == 0) return(0)
+  eigenvalues <- eigen(moment / scale, symmetric = TRUE, only.values = TRUE)$values
+  tolerance <- 64 * nrow(moment) * .Machine$double.eps * max(1, eigenvalues[1L])
+  if (tail(eigenvalues, 1L) < -tolerance) {
+    stop("sample_complement must be positive semidefinite", call. = FALSE)
+  }
+  sqrt(scale) * sqrt(max(0, eigenvalues[1L]))
+}
+
+gaussian_angle_from_sd <- function(sample_sd, dimension, draws, low, high, residual_op,
+                                   alpha, bound) {
   scalar_in_range(draws, "draws", 1)
   scalar_in_range(low, "low", 0)
   scalar_in_range(high, "high", low)
   scalar_in_range(residual_op, "residual_op", 0)
   scalar_in_range(alpha, "alpha", 0, 1)
-  if (draws != floor(draws) || nrow(sample_complement) != ncol(sample_complement) ||
-      !isSymmetric(sample_complement) || high <= low || alpha == 0 || alpha == 1) {
-    stop("need an integer draw count, a symmetric complement matrix, high > low, and 0 < alpha < 1",
-         call. = FALSE)
+  if (draws != floor(draws) || high <= low || alpha == 0 || alpha == 1) {
+    stop("need an integer draw count, high > low, and 0 < alpha < 1", call. = FALSE)
   }
-
-  moment_scale <- max(abs(sample_complement))
-  sample_peak <- 0
-  if (moment_scale != 0) {
-    eigenvalues <- eigen(sample_complement / moment_scale, symmetric = TRUE,
-                         only.values = TRUE)$values
-    tolerance <- 64 * nrow(sample_complement) * .Machine$double.eps * max(1, eigenvalues[1L])
-    if (tail(eigenvalues, 1L) < -tolerance) {
-      stop("sample_complement must be positive semidefinite", call. = FALSE)
-    }
-    sample_peak <- moment_scale * max(0, eigenvalues[1L])
-  }
-
   if (bound == "chi-square") {
     # The sample maximum dominates the Rayleigh quotient along the fixed
     # population top eigenvector, whose Gaussian pivot has draws degrees
     # of freedom. The population vector never needs to be estimated.
-    factor_squared <- qchisq(alpha, draws) / draws
+    factor <- sqrt(qchisq(alpha, draws)) / sqrt(draws)
   } else {
     # Reference comparison using the two-sided singular-value bound.
-    factor <- 1 - sqrt(nrow(sample_complement) / draws) -
-      sqrt(2 * (log(2) - log(alpha)) / draws)
-    factor_squared <- max(0, factor)^2
+    factor <- 1 - sqrt(dimension / draws) - sqrt(2 * (log(2) - log(alpha)) / draws)
   }
-  if (factor_squared <= 0) return(90)
-  upper_peak <- sample_peak / factor_squared
-  gap <- high - low
-  excess <- max(0, min(gap, (upper_peak - low) + residual_op))
-  # The squared sine can underflow even when its root and the risk
-  # contribution are representable.
-  sine <- sqrt(excess) / sqrt(gap)
-  asin(min(1, sine)) * 180 / pi
+  if (factor <= 0) return(90)
+  upper_sd <- sample_sd / factor
+  if (upper_sd >= sqrt(high)) return(90)
+
+  # Work in square-root units. Factor the difference of squares and apply
+  # the residual afterward so it survives even when upper variance equals low.
+  low_sd <- sqrt(low)
+  delta_sd <- sqrt(abs(upper_sd - low_sd)) * sqrt(upper_sd + low_sd)
+  residual_sd <- sqrt(residual_op)
+  if (upper_sd < low_sd) {
+    if (residual_sd <= delta_sd) return(0)
+    excess_sd <- sqrt(residual_sd - delta_sd) * sqrt(residual_sd + delta_sd)
+  } else {
+    scale <- max(delta_sd, residual_sd)
+    if (scale == 0) return(0)
+    excess_sd <- scale * sqrt((delta_sd / scale)^2 + (residual_sd / scale)^2)
+  }
+  asin(min(1, excess_sd / sqrt(high - low))) * 180 / pi
 }
 
 # The centered Gaussian model requires the zero mean to be known. All
@@ -89,9 +103,15 @@ gaussian_target_screen <- function(features, design, k, low, residual_op, cap,
   terms <- risk_components(design, k, low, high)
   complement <- design$v[, -seq_len(k), drop = FALSE]
   projected <- project_target_features(features, complement)
-  moment <- crossprod(projected / sqrt(nrow(projected)))
-  upper_angle <- gaussian_angle_upper(moment, nrow(projected), terms$low, terms$high,
-                                      residual_op, alpha, bound)
+  draws <- nrow(projected)
+  scale <- max(abs(projected))
+  sample_sd <- 0
+  if (scale != 0) {
+    moment <- crossprod((projected / scale) / sqrt(draws))
+    sample_sd <- scale * complement_peak_sd(moment)
+  }
+  upper_angle <- gaussian_angle_from_sd(sample_sd, ncol(projected), draws, terms$low,
+                                        terms$high, residual_op, alpha, bound)
   upper_risk <- target_risk_upper(terms, upper_angle, residual_op)
   list(upper_angle = upper_angle, upper_risk = upper_risk,
        angle_budget = target_angle_budget(terms, cap, residual_op),

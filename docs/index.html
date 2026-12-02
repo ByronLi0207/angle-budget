@@ -17,68 +17,67 @@
     <a class="name" href="#top">Angle Budget</a>
     <a href="#method">Risk formula</a>
     <a href="#validation">Validation</a>
+    <a href="#references">References</a>
   </div>
 </nav>
 <main id="top">
   <h1>Angle budgets at the interpolation peak</h1>
   <p class="byline">ByronLi0207 · Version 0.1.0 · 2 December 2026</p>
   <p id="finding">For a fixed training design, we calculate the smallest rotation of the leading test eigenspace that can double minimum-norm prediction variance. Each admissible rotation preserves the test eigenvalues and the fitted model.</p>
-  <p>The <strong>angle cap</strong> limits the largest principal angle from the strongest training directions. The blue curves give the exact maximum. The dashed isotropic reference has unit test eigenvalues.</p>
+  <p>The <strong>angle cap</strong> limits the largest principal angle from the strongest training directions. For each cap, the blue curve gives the largest possible prediction variance among rotations that satisfy it.</p>
 
   <noscript><p>The interactive figure and generated tables require JavaScript. The method and reproduction instructions remain available below.</p></noscript>
   <p id="load-error" role="alert" hidden>Generated design data are unavailable. Run <code>make all</code> from the project root to regenerate them.</p>
-  <figure class="wide" id="interactive-figure" aria-label="Worst-case prediction risk under rotations" hidden>
-    <div class="figure-tools">
-      <div class="range-control angle-control">
-        <label for="angle">Angle cap</label>
-        <input id="angle" type="range" min="0" max="24" step="any" value="5">
-        <output id="angle-value" for="angle" aria-live="off"></output>
-      </div>
-      <button type="button" id="jump" aria-describedby="threshold">Show doubling</button>
-      <div class="range-control floor-control">
-        <label for="floor">Test eigenvalue floor</label>
-        <input id="floor" type="range" min="0" max="1" step="0.001" value="0.002">
-        <output id="floor-value" for="floor" aria-live="off"></output>
-      </div>
+  <figure id="interactive-figure" aria-label="Worst-case prediction risk under rotations" hidden>
+    <div class="range-control angle-control">
+      <label for="angle">Angle cap</label>
+      <input id="angle" type="range" min="0" max="24" step="any" value="5">
+      <output id="angle-value" for="angle" aria-live="off"></output>
     </div>
-    <p class="target-readout" id="threshold" role="status" hidden></p>
-    <div class="figure-panels">
-      <section aria-labelledby="profile-title">
-        <h2 class="figure-title" id="profile-title">Doubling at interpolation</h2>
-        <p class="figure-subtitle">Worst risk as the angle cap changes at <i>p = n</i></p>
-        <svg id="angle-profile" width="100%" role="img" aria-labelledby="profile-svg-title profile-svg-description"></svg>
-        <p class="readout" id="profile-readout" role="status" hidden></p>
-      </section>
-      <section aria-labelledby="figure-title">
-        <h2 class="figure-title" id="figure-title"></h2>
-        <p class="figure-subtitle" id="figure-subtitle"></p>
-        <svg id="chart" width="100%" role="img" aria-labelledby="chart-title chart-description"></svg>
-        <p class="readout" id="readout" role="status"></p>
-      </section>
-    </div>
-    <details id="explorer-settings">
-      <summary>Find a risk threshold</summary>
-      <div class="controls">
-        <div class="target-control">
-          <label for="target">Target risk</label>
-          <input id="target" type="number" min="0" step="any" value="2" inputmode="decimal" aria-describedby="target-unit threshold">
-          <span id="target-unit">× aligned risk</span>
-        </div>
-        <button type="button" id="reset">Restore defaults</button>
-      </div>
-    </details>
-    <figcaption>The angle curve ends at doubling or at the explorer’s limit. Each width uses the first <i>p</i> columns of one Gaussian design. Aligned, worst-case and random-rotation risks use the same test spectrum. The random median fixes both angles at the cap and samples target directions uniformly in the retained complement. The isotropic reference has unit eigenvalues. <a href="data.js">Figure data</a></figcaption>
+    <svg id="angle-profile" width="100%" role="img" aria-labelledby="profile-svg-title profile-svg-description"></svg>
+    <figcaption>
+      <p class="readout" id="readout" role="status"></p>
+      <p class="readout" id="profile-readout" role="status" hidden></p>
+    </figcaption>
   </figure>
-  <details id="plot-data" hidden>
-    <summary>View current figure values</summary>
-    <div class="table-scroll" tabindex="0" role="region" aria-label="Figure values">
-      <table>
-        <caption>Conditional excess risk at the current settings</caption>
-        <thead><tr><th scope="col">Features <i>p</i></th><th scope="col">Aligned</th><th scope="col">Exact worst</th><th scope="col">Random median</th><th scope="col">Isotropic</th></tr></thead>
-        <tbody id="plot-rows"></tbody>
-      </table>
+  <details id="explorer-settings" hidden>
+    <summary>Change the test spectrum or set a risk target</summary>
+    <div class="range-control floor-control">
+      <label for="floor">Test eigenvalue floor</label>
+      <input id="floor" type="range" min="0" max="1" step="0.001" value="0.002">
+      <output id="floor-value" for="floor" aria-live="off"></output>
+    </div>
+    <p id="test-spectrum"></p>
+    <div class="controls">
+      <div class="target-control">
+        <label for="target">Target risk</label>
+        <input id="target" type="number" min="0" step="any" value="2" inputmode="decimal" aria-describedby="target-unit threshold">
+        <span id="target-unit">× aligned risk</span>
+      </div>
+      <button type="button" id="jump" aria-describedby="threshold">Set angle to doubling</button>
+      <button type="button" id="reset">Restore defaults</button>
     </div>
   </details>
+  <p class="target-readout" id="threshold" role="status" hidden></p>
+
+  <section id="width-comparison" aria-labelledby="figure-title" hidden>
+    <h2 id="figure-title"></h2>
+    <p>Changing the feature count shows where the design is most sensitive to rotation. Each fit uses the first <i>p</i> columns of the same Gaussian matrix.</p>
+    <figure aria-label="Prediction risk by model width">
+      <svg id="chart" width="100%" role="img" aria-labelledby="chart-title chart-description"></svg>
+      <figcaption>Aligned, worst-case and random-rotation risks share the test spectrum. The random median fixes both angles at the cap and draws directions uniformly in the retained complement. The isotropic reference has unit test eigenvalues. <a href="data.js">Design spectra and figure data</a></figcaption>
+    </figure>
+    <details id="plot-data">
+      <summary>Risk estimates by feature count</summary>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Risk by feature count">
+        <table>
+          <caption>Conditional excess risk at the current angle cap and spectrum</caption>
+          <thead><tr><th scope="col">Features <i>p</i></th><th scope="col">Aligned</th><th scope="col">Exact worst</th><th scope="col">Random median</th><th scope="col">Isotropic</th></tr></thead>
+          <tbody id="plot-rows"></tbody>
+        </table>
+      </div>
+    </details>
+  </section>
 
   <section aria-labelledby="method">
     <h2 id="method">Method</h2>
@@ -128,8 +127,9 @@
 
   <section aria-labelledby="reproduce">
     <h2 id="reproduce">Run locally</h2>
-    <p>From the project root, run the numerical checks, simulations, plots, and browser-formula checks with the repository command below. Open <code>docs/index.html</code> in a browser. All page assets are local and work from the static <code>docs/</code> directory.</p>
-    <pre><code>make all</code></pre>
+    <p>The browser can open <code>docs/index.html</code> directly. To regenerate the results, run these commands from the project root with R, Node, Make, Python 3.9 and uv. The first command prepares the locked Python environment for the portfolio cover. Subsequent builds use the local cache.</p>
+    <pre><code>UV_CACHE_DIR="$PWD/.uv-cache" UV_PYTHON_DOWNLOADS=never uv sync --locked
+make all</code></pre>
   </section>
 
   <section aria-labelledby="references">

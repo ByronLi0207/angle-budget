@@ -214,6 +214,26 @@ test("a compensated residual corrects an ill-conditioned square solve", function
   assert_close(prediction_noise_risk(design_spectrum(x), tcrossprod(u)), 1)
 })
 
+test("a full-rank rectangular solve preserves cancellation near the rank cutoff", function() {
+  u <- c(579, 555)
+  square <- rbind(u, c(555, -579) * 2^-50)
+  tall <- design_spectrum(rbind(square, 0))
+  stopifnot(tall$rank == 2L)
+  assert_close(prediction_noise_risk(tall, tcrossprod(u)), 1)
+  tall_duplicate <- design_spectrum(rbind(square, 2 * u), rank_tolerance = 0)
+  assert_close(prediction_noise_risk(tall_duplicate, tcrossprod(u)), 1 / 5)
+
+  u <- c(97, 148, 134)
+  weak <- c(183, 249, 159)
+  null <- c(-9834, 9099, -2931)
+  x <- rbind(u, weak * 2^-48)
+  wide <- design_spectrum(x, rank_tolerance = 0)
+  # X^T e_1 plus a vector in the nullspace of X gives the same risk.
+  stopifnot(wide$rank == 2L, all(x %*% null == 0))
+  assert_close(prediction_noise_risk(wide, tcrossprod(u)), 1)
+  assert_close(prediction_noise_risk(wide, tcrossprod(u + null)), 1)
+})
+
 test("the square solve avoids premature rounding of a subnormal energy scale", function() {
   noise <- .Machine$double.xmin * .Machine$double.eps
   level <- 2 * noise

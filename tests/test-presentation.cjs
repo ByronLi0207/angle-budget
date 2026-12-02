@@ -23,15 +23,18 @@ const checks = [
   ['The README labels the held-out estimates as Monte Carlo', () => {
     assert.match(readme, /held-out Monte Carlo estimates were [^\n]+for minimum norm and [^\n]+for ridge/);
   }],
-  ['The focal view plots the headline doubling and the spectrum stays visible', () => {
+  ['The focal view plots the headline doubling with the angle control next to the curve', () => {
     const terms = riskTerms(square, design.k, design.defaultFloor);
     const profile = doublingProfile(terms, 24);
     assert.ok(Math.abs(profile.endDegrees - design.focal.doubling_deg) < 1e-10);
     assert.ok(Math.abs(profile.values[0].risk - design.focal.aligned) < 1e-10);
     assert.ok(Math.abs(profile.values.at(-1).risk - 2 * design.focal.aligned) < 1e-9);
     assert.match(html, /<svg id="angle-profile"/);
-    assert.ok(html.indexOf('id="floor"') < html.indexOf('id="angle-profile"'));
-    assert.ok(html.indexOf('id="floor"') < html.indexOf('id="explorer-settings"'));
+    const angleFigure = html.split('id="interactive-figure"')[1].split('</figure>')[0];
+    assert.match(angleFigure, /id="angle"[^]*id="angle-profile"/);
+    assert.doesNotMatch(angleFigure, /id="(?:floor|jump|chart)"/);
+    assert.ok(html.indexOf('id="angle-profile"') < html.indexOf('id="chart"'));
+    assert.match(html, /href="#references">References<\/a>/);
   }],
   ['The focal view recomputes the threshold or plots the cap at a different floor', () => {
     const shifted = doublingProfile(riskTerms(square, design.k, 0.02), 24);
@@ -65,8 +68,8 @@ const checks = [
     assert.equal(targetCrossing(concentrated, NaN, 24).kind, 'invalid');
   }],
   ['An unreachable target explanation stays outside the collapsed controls', () => {
-    const targetMessage = html.indexOf('id="threshold"');
-    assert.ok(targetMessage !== -1 && targetMessage < html.indexOf('id="explorer-settings"'));
+    const settings = html.split('id="explorer-settings"')[1].split('</details>')[0];
+    assert.doesNotMatch(settings, /id="threshold"/);
     assert.match(html, /<p [^>]*id="threshold"[^>]*role="status"/);
   }],
   ['The article states the retained inverse and its default cutoff', () => {

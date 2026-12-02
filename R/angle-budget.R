@@ -32,12 +32,15 @@ design_spectrum <- function(x, noise_variance = 1, rank_tolerance = NULL) {
     stop("noise risk exceeds the floating-point range at this rank tolerance",
          call. = FALSE)
   }
+  square <- nrow(x) == ncol(x)
+  full_rank <- all(retained)
   list(
     n = nrow(x), p = ncol(x), rank = sum(retained), noise_variance = noise_variance,
     rank_tolerance = rank_tolerance, singular_values = singular_values,
     u = decomp$u[, retained, drop = FALSE], v = decomp$v[, retained, drop = FALSE],
     weights = weights,
-    square_design = if (nrow(x) == ncol(x) && all(retained)) x else NULL
+    square_design = if (square && full_rank) x else NULL,
+    rectangular_design = if (!square && full_rank && needs_refinement(singular_values)) x else NULL
   )
 }
 
@@ -194,9 +197,9 @@ scaled_sum_squares <- function(values, divisor = 1) {
   ((magnitude / sqrt(divisor)) * normalized)^2
 }
 
-# Compute B - A Y with compensated products and summation. The caller
-# equilibrates the operands to leave room for the binary64 splitter.
-square_residual <- function(matrix, solution, right) {
+# Compute B - A Y with compensated products and summation. Keep the low
+# term available if a large least-squares residual will be projected again.
+compensated_residual <- function(matrix, solution, right, keep_correction = FALSE) {
   residual <- right
   correction <- right * 0
   for (column in seq_len(ncol(matrix))) {
@@ -209,29 +212,106 @@ square_residual <- function(matrix, solution, right) {
     residual <- updated$value
     correction <- updated$correction
   }
-  residual + correction
+  if (keep_correction) list(value = residual, correction = correction) else residual + correction
 }
 
-# One residual-checked refinement step for a severely ill-conditioned
-# square fit. Binary rescaling affects the residual units, not the solution.
-refine_square_solution <- function(matrix, right, solved) {
+needs_refinement <- function(singular_values) {
+  tail(singular_values, 1L) / singular_values[1L] < sqrt(.Machine$double.eps)
+}
+
+# Leave room for the binary64 splitter and keep the solve in the same units
+# as the compensated products. Only the solution scale needs to be undone.
+balance_residual <- function(matrix, right, solved) {
   matrix_scale <- 2^floor(log2(max(abs(matrix))))
   solution_scale <- 2^max(0, floor(log2(max(abs(solved)))) - 256)
   unit <- matrix_scale * solution_scale
-  scaled_matrix <- matrix / matrix_scale
-  scaled_right <- if (is.finite(unit)) right / unit else (right / matrix_scale) / solution_scale
-  scaled_solved <- solved / solution_scale
-  if (any(!is.finite(scaled_right))) return(solved)
-  residual <- square_residual(scaled_matrix, scaled_solved, scaled_right)
-  step <- tryCatch(solve(scaled_matrix, residual, tol = 0), error = function(error) NULL)
+  list(matrix = matrix / matrix_scale,
+       right = if (is.finite(unit)) right / unit else (right / matrix_scale) / solution_scale,
+       solved = solved / solution_scale, solution_scale = solution_scale)
+}
+
+# One residual-checked refinement step for a pivoted square solve.
+pivoted_solve <- function(matrix, right, refine) {
+  solved <- solve(matrix, right, tol = 0)
+  if (!refine || any(!is.finite(solved))) return(solved)
+  balanced <- balance_residual(matrix, right, solved)
+  if (any(!is.finite(balanced$right))) return(solved)
+  residual <- compensated_residual(balanced$matrix, balanced$solved, balanced$right)
+  step <- tryCatch(solve(balanced$matrix, residual, tol = 0), error = function(error) NULL)
   if (is.null(step) || any(!is.finite(step))) return(solved)
-  candidate <- scaled_solved + step
-  unscaled <- candidate * solution_scale
-  if (all(is.finite(unscaled)) &&
-      max(abs(square_residual(scaled_matrix, candidate, scaled_right))) <= max(abs(residual))) {
-    return(unscaled)
+  candidate <- balanced$solved + step
+  updated <- candidate * balanced$solution_scale
+  if (all(is.finite(updated)) &&
+      max(abs(compensated_residual(balanced$matrix, candidate, balanced$right))) <=
+      max(abs(residual))) {
+    return(updated)
   }
   solved
+}
+
+# A pivoted square minor C expresses all columns of the short matrix as
+# C[I,G]. Pivoting on equilibrated columns can resolve a weak candidate that
+# the first QR loses while comparing very different column norms.
+rectangular_coordinates <- function(short, pivot) {
+  inside <- seq_len(nrow(short))
+  core <- short[, pivot[inside], drop = FALSE]
+  extra <- short[, pivot[-inside], drop = FALSE]
+  relation <- pivoted_solve(core, extra, refine = TRUE)
+  list(core = core, extra = extra, relation = relation,
+       gram = diag(length(inside)) + tcrossprod(relation), pivot = pivot)
+}
+
+rectangular_risk_entries <- function(x, right) {
+  tall <- nrow(x) > ncol(x)
+  unit <- 2^floor(log2(max(abs(x))))
+  short <- (if (tall) t(x) else x) / unit
+  coordinates <- tryCatch(rectangular_coordinates(short, qr(short, LAPACK = TRUE)$pivot),
+                          error = function(error) NULL)
+  growth <- if (is.null(coordinates)) Inf else max(abs(coordinates$relation))
+  if (growth > 4) {
+    norms <- apply(abs(short), 2L, max)
+    scales <- ifelse(norms > 0, 2^floor(log2(norms)), 1)
+    equilibrated_pivot <- qr(sweep(short, 2L, scales, "/"), LAPACK = TRUE)$pivot
+    alternative <- tryCatch(rectangular_coordinates(short, equilibrated_pivot),
+                            error = function(error) NULL)
+    if (!is.null(alternative) && max(abs(alternative$relation)) < growth) {
+      coordinates <- alternative
+    }
+  }
+  if (is.null(coordinates)) return(NULL)
+  core <- coordinates$core
+  relation <- coordinates$relation
+  gram <- coordinates$gram
+  if (tall) {
+    # For C[I,G] Y=B, the squared minimum norm is
+    # ||chol(I+GG^T)^{-T} C^{-1} B||_F^2.
+    reduced <- pivoted_solve(core, right, refine = TRUE)
+    return(forwardsolve(t(chol(gram)), reduced) / unit)
+  }
+
+  # In the wide design, X^T=[I;G^T] C^T after row pivoting. The
+  # least-squares coordinates solve (I+GG^T) Z=[I,G] B, then C^T Y=Z.
+  # Preserve low terms in G and in B-X^T Y before projecting. A large
+  # orthogonal residual can hide entire weak coordinates in ordinary precision.
+  relation_low <- pivoted_solve(core, compensated_residual(core, relation, coordinates$extra),
+                                refine = TRUE)
+  inside <- seq_len(nrow(short))
+  project <- function(b) {
+    extra <- b[-inside, , drop = FALSE]
+    compensated_residual(-relation, extra, b[inside, , drop = FALSE]) + relation_low %*% extra
+  }
+  core_t <- t(core)
+  ordered_right <- right[coordinates$pivot, , drop = FALSE]
+  reduced <- pivoted_solve(gram, project(ordered_right), refine = TRUE)
+  solved <- pivoted_solve(core_t, reduced, refine = TRUE)
+  matrix <- t(short[, coordinates$pivot, drop = FALSE])
+  balance <- balance_residual(matrix, ordered_right, solved)
+  residual <- compensated_residual(balance$matrix, balance$solved, balance$right,
+                                   keep_correction = TRUE)
+  projected <- project(residual$value) + project(residual$correction)
+  reduced_step <- pivoted_solve(gram, projected, refine = TRUE)
+  step <- pivoted_solve(balance$matrix[inside, , drop = FALSE], reduced_step, refine = TRUE)
+  (balance$solved + step) * balance$solution_scale / unit
 }
 
 prediction_noise_risk <- function(design, covariance) {
@@ -244,23 +324,21 @@ prediction_noise_risk <- function(design, covariance) {
 
   noise_sd <- sqrt(design$noise_variance)
   entries <- NULL
-  if (!is.null(design$square_design)) {
-    # For an untruncated square fit, compute X^{-T} B by applying a pivoted
-    # solve to the factor itself. Forming the right singular vector projection
+  if (!is.null(design$square_design) || !is.null(design$rectangular_design)) {
+    # Apply the solve to B itself. Forming the singular vector projection
     # first can amplify its rounding residue in a weak direction.
     # Keep the nonzero right-hand side entries out of premature subnormal
     # rounding. An exact binary prescale can still reduce solve overflow.
     smallest_entry <- min(abs(factor[factor != 0]))
     normal_shift <- log2(.Machine$double.xmin) - floor(log2(smallest_entry))
     prescale <- 2^min(0, max(floor(log2(noise_sd)), normal_shift))
-    transposed <- t(design$square_design)
     right <- factor * prescale
-    solved <- tryCatch(solve(transposed, right, tol = 0), error = function(error) NULL)
+    solved <- tryCatch(
+      if (is.null(design$square_design)) rectangular_risk_entries(design$rectangular_design, right) else
+        pivoted_solve(t(design$square_design), right, needs_refinement(design$singular_values)),
+      error = function(error) NULL
+    )
     if (!is.null(solved) && all(is.finite(solved))) {
-      singular_values <- design$singular_values
-      if (tail(singular_values, 1L) / singular_values[1L] < sqrt(.Machine$double.eps)) {
-        solved <- refine_square_solution(transposed, right, solved)
-      }
       entries <- solved * (noise_sd / prescale)
     }
   }

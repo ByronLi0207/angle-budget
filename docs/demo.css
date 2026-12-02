@@ -3,36 +3,9 @@
   flex-wrap: wrap;
 }
 
-.figure-title {
-  border: 0;
-  font-size: 19px;
-  margin: 0 0 3px;
-  padding: 0;
-}
-
-.figure-panels {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr);
-  gap: 28px;
-}
-
-.figure-panels section {
-  min-width: 0;
-}
-
-.figure-subtitle {
-  color: #565656;
+.range-control {
   font-size: 15px;
-  margin-bottom: 8px;
-}
-
-.figure-tools {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 13px;
-  font-size: 15px;
-  margin-bottom: 12px;
+  margin-bottom: 9px;
 }
 
 .range-control, .target-control {
@@ -45,22 +18,15 @@
   flex-shrink: 0;
 }
 
-.figure-tools .range-control {
-  flex: 1 1 200px;
-  min-width: 200px;
+.angle-control {
+  max-width: 470px;
 }
 
-.figure-tools .angle-control {
-  max-width: 380px;
+.floor-control {
+  max-width: 405px;
 }
 
-.figure-tools .floor-control {
-  flex-basis: 275px;
-  max-width: 370px;
-  margin-left: auto;
-}
-
-.figure-tools .range-control input {
+.range-control input {
   flex: 1;
   width: auto;
   min-width: 42px;
@@ -110,6 +76,10 @@ button:disabled {
 #angle-profile .profile-direct {
   font-size: 13px;
   font-weight: 600;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 3px;
+  stroke-linejoin: round;
 }
 
 #chart text {
@@ -133,7 +103,7 @@ button:disabled {
   font-size: 12.5px;
 }
 
-#chart .axis-title {
+.axis-title {
   font-weight: 600;
 }
 
@@ -179,8 +149,6 @@ figcaption {
 #plot-data {
   color: var(--muted);
   font-size: 15px;
-  width: min(920px, calc(100vw - 40px));
-  margin: -12px 0 0 calc((100% - min(920px, calc(100vw - 40px))) / 2);
 }
 
 #plot-data .table-scroll {
@@ -205,17 +173,6 @@ figcaption {
   margin-bottom: 8px;
 }
 
-@media (max-width: 700px) {
-  .figure-panels {
-    grid-template-columns: 1fr;
-    gap: 20px;
-  }
-  .figure-tools .floor-control {
-    margin-left: 0;
-    max-width: none;
-  }
-}
-
 @media (max-width: 480px) {
   body { line-height: 1.5; }
   main { padding-top: 18px; }
@@ -223,8 +180,4 @@ figcaption {
   .topbar div { gap: 8px 12px; }
   .topbar .name { margin-right: 0; }
   .topbar a { font-size: 14px; }
-  .figure-tools { gap: 4px 10px; }
-  .figure-tools .angle-control { min-width: 155px; flex-basis: 150px; }
-  .figure-tools .floor-control { flex-basis: 100%; }
-  .figure-title { font-size: 19px; }
 }

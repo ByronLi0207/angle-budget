@@ -147,6 +147,13 @@ test("the angle bound takes the square root before a tiny sine ratio underflows"
   stopifnot(target_risk_upper(terms, upper, 0) >= truth)
 })
 
+test("a small residual remains when the corrected moment meets the floor", function() {
+  draws <- 4096L
+  pivot <- qchisq(0.025, draws) / draws
+  upper <- gaussian_angle_upper(matrix(pivot), draws, 1, 2, 1e-20)
+  assert_close(upper / (asin(1e-10) * 180 / pi), 1)
+})
+
 test("direct trace bounds use raw target rows and match the Gaussian pivots", function() {
   features <- rbind(c(2, 0), c(0, 1), c(1, 0), c(1, 1))
   fit <- diag(c(1, 2))
@@ -215,6 +222,62 @@ test("Gaussian target screen binds design, spectrum, cap, and centering assumpti
   stopifnot(is.finite(gaussian_target_screen(features, truncated, 1L, .03, .005, 8,
                                             known_zero_mean = TRUE,
                                             plane_in_retained_space = TRUE)$upper_risk))
+})
+
+test("a subnormal spectral gap preserves a 30-degree target rotation", function() {
+  set.seed(42)
+  draws <- 4096L
+  design <- design_spectrum(diag(c(2, 1)) * 1e-154)
+  high <- .Machine$double.xmin * .Machine$double.eps
+  scores <- rnorm(draws)
+  features <- tcrossprod(scores * sqrt(high), c(sqrt(3) / 2, 1 / 2))
+  cap <- 1.698351e-16
+  truth <- (sqrt(high) / 1e-154)^2 * (3 / 16 + 1 / 4)
+  chi_square <- qchisq(0.025, draws)
+  singular_value <- draws * (1 - sqrt(1 / draws) - sqrt(2 * log(2 / 0.025) / draws))^2
+  for (bound in c("chi-square", "singular-value")) {
+    pivot <- if (bound == "chi-square") chi_square else singular_value
+    expected_sine <- sqrt(sum(scores^2) / pivot) / 2
+    result <- gaussian_target_screen(features, design, 1L, 0, 0, cap, TRUE, high, bound = bound)
+    assert_close(result$upper_angle, asin(expected_sine) * 180 / pi)
+    stopifnot(truth > cap, result$upper_risk >= truth, !result$clear)
+  }
+})
+
+test("a subnormal complement moment cannot clear an exceeded risk cap", function() {
+  set.seed(19)
+  draws <- 4096L
+  design <- design_spectrum(diag(c(1, 1e-12)))
+  high <- 1e-300
+  cap <- 1.5e-300
+  theta <- 1e-12
+  basis <- c(cos(theta), sin(theta))
+  pivot <- qchisq(0.025, draws)
+  false_clears <- replicate(50, {
+    scores <- rnorm(draws)
+    features <- tcrossprod(scores * sqrt(high), basis)
+    expected_sine <- sin(theta) * sqrt(sum(scores^2) / pivot)
+    expected_risk <- high * (1 + (1e12 * expected_sine)^2)
+    result <- gaussian_target_screen(features, design, 1L, 0, 0, cap, TRUE, high)
+    assert_close(result$upper_risk / expected_risk, 1)
+    result$clear
+  })
+  stopifnot(!any(false_clears))
+})
+
+test("the target screen retains tiny sine contributions to finite risk", function() {
+  set.seed(2403)
+  draws <- 4096L
+  design <- design_spectrum(diag(c(1e150, 1e-150)), rank_tolerance = 0)
+  theta <- 1e-161
+  scores <- rnorm(draws)
+  features <- tcrossprod(scores, sqrt(2) * c(cos(theta), sin(theta)))
+  cap <- 1e-22
+  sine <- sin(theta) * sqrt(sum(scores^2) / qchisq(0.025, draws))
+  result <- gaussian_target_screen(features, design, 1L, 0, 0, cap, TRUE)
+  assert_close(result$upper_angle / (asin(sine) * 180 / pi), 1)
+  assert_close(result$upper_risk / (2 * (1e150 * sine)^2), 1)
+  stopifnot(!result$clear)
 })
 
 test("linear fit risk rejects invalid covariance and rescales large factors", function() {
