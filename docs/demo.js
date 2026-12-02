@@ -9,7 +9,7 @@
     return;
   }
 
-  const { riskTerms, rotationMass, riskAt, crossingAngle, doublingProfile } = kernel;
+  const { riskTerms, rotationMass, riskAt, targetCrossing, doublingProfile } = kernel;
   const { n, k, designs, focal } = data;
   const focusIndex = designs.findIndex(row => row.p === n);
   const focus = designs[focusIndex];
@@ -18,6 +18,8 @@
   const targetInput = byId('target');
   const jump = byId('jump');
   const figure = byId('interactive-figure');
+  const settings = byId('explorer-settings');
+  const threshold = byId('threshold');
   const svg = byId('chart');
   const profileSvg = byId('angle-profile');
   const cap = Number(angleInput.max);
@@ -229,35 +231,50 @@
     ]));
   }
 
+  function showTarget(terms, multiplier) {
+    const outcome = targetCrossing(terms, multiplier, cap);
+    targetAngle = outcome.degrees;
+    jump.disabled = targetAngle === null;
+    jump.textContent = outcome.kind === 'baseline' ? 'Show aligned risk' :
+      multiplier === 2 ? 'Show doubling' : 'Show target angle';
+    targetInput.setAttribute('aria-invalid', String(outcome.kind === 'invalid'));
+    let message = '';
+    switch (outcome.kind) {
+      case 'invalid':
+        message = 'Enter a nonnegative multiplier that gives a finite risk target.';
+        break;
+      case 'baseline': {
+        const relation = outcome.target < terms.aligned ? 'exceeds' : 'meets';
+        message = `At ${angleText(0)}, the aligned risk of ${fmt(terms.aligned)} already ${relation} the target of ${fmt(outcome.target)}.`;
+        break;
+      }
+      case 'reachable':
+        if (multiplier !== 2) {
+          message = `The smallest angle to reach the target risk of ${fmt(outcome.target)} is ${anglePhrase(outcome.degrees)}.`;
+        }
+        break;
+      case 'unreachable':
+        message = 'The target risk is unreachable even in the full 90° range.';
+        break;
+      case 'beyond-cap':
+        message = `The target needs ${anglePhrase(outcome.fullRangeAngle)}, beyond the explorer’s ${cap}° cap.`;
+        break;
+    }
+    threshold.hidden = message === '';
+    threshold.textContent = message;
+  }
+
   function render() {
     const degrees = angleInput.valueAsNumber;
     const floor = floorInput.valueAsNumber;
     const multiplier = targetInput.valueAsNumber;
     const terms = riskTerms(focus, k, floor);
     profile = doublingProfile(terms, cap);
-    const target = multiplier * terms.aligned;
-    const validTarget = Number.isFinite(target) && multiplier >= 0;
-    targetAngle = validTarget ? crossingAngle(terms, target, cap) : null;
-    jump.disabled = targetAngle === null;
-    jump.textContent = multiplier === 2 ? 'Show doubling' : 'Show target angle';
+    showTarget(terms, multiplier);
     byId('angle-value').value = angleText(degrees);
     byId('floor-value').value = fmt(floor, 3);
     angleInput.setAttribute('aria-valuetext', fmt(degrees, 4) + ' degrees');
     floorInput.setAttribute('aria-valuetext', fmt(floor, 3));
-    targetInput.setAttribute('aria-invalid', String(!validTarget));
-    if (!validTarget) {
-      byId('threshold').textContent = 'Enter a nonnegative multiplier that gives a finite risk target.';
-    } else if (targetAngle !== null) {
-      byId('threshold').textContent = `The smallest angle to reach the target risk of ${fmt(target)} is ${anglePhrase(targetAngle)}.`;
-    } else {
-      const fullRangeAngle = crossingAngle(terms, target);
-      byId('threshold').textContent = fullRangeAngle === null ?
-        'The target risk is unreachable even in the full 90° range.' :
-        `The target needs ${anglePhrase(fullRangeAngle)}, beyond the explorer’s ${cap}° cap.`;
-    }
-
-    jump.title = jump.disabled ? byId('threshold').textContent : '';
-
     const mass = rotationMass(degrees);
     plotRows = designs.map(row => {
       const components = riskTerms(row, k, floor);
@@ -270,7 +287,7 @@
       };
     });
     const worst = plotRows[focusIndex].worst;
-    byId('figure-title').textContent = `At ${anglePhrase(degrees)}, the worst risk at interpolation is ${fmt(worst)}.`;
+    byId('figure-title').textContent = `Risk across model widths at ${anglePhrase(degrees)}`;
     byId('readout').textContent = `At p = n, the worst risk is ${fmt(worst / terms.aligned)}× the aligned risk of ${fmt(terms.aligned)}. The test eigenvalues are ${fmt(terms.high, 3)} (×${k}) and ${fmt(floor, 3)} (×${n - k}).`;
     draw(svg.clientWidth);
     drawProfile(profileSvg.clientWidth);
@@ -319,7 +336,8 @@
   if (focalStudy) {
     const percentileInterval = Number.isFinite(focal.design_percentile_lo) && Number.isFinite(focal.design_percentile_hi) ?
       ` (95% exact binomial interval ${fmt(focal.design_percentile_lo)}%–${fmt(focal.design_percentile_hi)}%)` : '';
-    byId('focal-study').textContent = `At the illustrated floor, the n = ${n} designs have a median doubling angle of ${angleText(focalStudy.median_deg, 3)}. Every reachable doubling angle at this floor is at least ${angleText(focalStudy.lower_bound_deg, 3)}. In the repeated designs, ${fmt(focal.design_percentile, 0)}%${percentileInterval} double by the illustrated angle of ${angleText(focal.doubling_deg, 3)}.`;
+    const lowerBound = Math.floor(focalStudy.lower_bound_deg * 1000) / 1000;
+    byId('focal-study').textContent = `At the illustrated floor, the n = ${n} designs have a median doubling angle of ${angleText(focalStudy.median_deg, 3)}. Every reachable doubling angle at this floor is at least ${angleText(lowerBound, 3)} (rounded down). In the repeated designs, ${fmt(focal.design_percentile, 0)}%${percentileInterval} double by the illustrated angle of ${angleText(focal.doubling_deg, 3)}.`;
   }
   for (const size of new Set(data.repeated.map(row => row.n))) {
     const option = new Option(`n = p = ${size}`, size);
@@ -344,6 +362,10 @@
     render();
   });
   byId('reset').addEventListener('click', reset);
+  settings.addEventListener('toggle', () => {
+    if (settings.open) settings.append(threshold);
+    else figure.querySelector('.figure-tools').after(threshold);
+  });
   byId('plot-data').addEventListener('toggle', updateFigureTable);
   byId('figure-subtitle').textContent = 'Prediction-noise risk across widths in a nested Gaussian design (n = ' + n + ')';
   figure.hidden = false;

@@ -15,8 +15,8 @@
 <nav class="topbar" aria-label="Article">
   <div>
     <a class="name" href="#top">Angle Budget</a>
-    <a href="#interactive-figure">Explore rotations</a>
-    <a href="#method">Proof</a>
+    <a href="#method">Risk formula</a>
+    <a href="#validation">Validation</a>
   </div>
 </nav>
 <main id="top">
@@ -41,18 +41,7 @@
         <output id="floor-value" for="floor" aria-live="off"></output>
       </div>
     </div>
-    <details id="explorer-settings">
-      <summary>Risk target and reset</summary>
-      <div class="controls">
-        <div class="target-control">
-          <label for="target">Risk target</label>
-          <input id="target" type="number" min="0" step="any" value="2" inputmode="decimal" aria-describedby="target-unit">
-          <span id="target-unit">× aligned</span>
-        </div>
-        <button type="button" id="reset">Reset settings</button>
-      </div>
-      <p class="target-readout" id="threshold" role="status"></p>
-    </details>
+    <p class="target-readout" id="threshold" role="status" hidden></p>
     <div class="figure-panels">
       <section aria-labelledby="profile-title">
         <h2 class="figure-title" id="profile-title">Doubling at interpolation</h2>
@@ -67,6 +56,17 @@
         <p class="readout" id="readout" role="status"></p>
       </section>
     </div>
+    <details id="explorer-settings">
+      <summary>Find a risk threshold</summary>
+      <div class="controls">
+        <div class="target-control">
+          <label for="target">Target risk</label>
+          <input id="target" type="number" min="0" step="any" value="2" inputmode="decimal" aria-describedby="target-unit threshold">
+          <span id="target-unit">× aligned risk</span>
+        </div>
+        <button type="button" id="reset">Restore defaults</button>
+      </div>
+    </details>
     <figcaption>The angle curve ends at doubling or at the explorer’s limit. Each width uses the first <i>p</i> columns of one Gaussian design. Aligned, worst-case and random-rotation risks use the same test spectrum. The random median fixes both angles at the cap and samples target directions uniformly in the retained complement. The isotropic reference has unit eigenvalues. <a href="data.js">Figure data</a></figcaption>
   </figure>
   <details id="plot-data" hidden>

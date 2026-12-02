@@ -46,14 +46,42 @@ minimum_norm_operator <- function(design) {
   sweep(design$v, 2L, design$singular_values, `/`) %*% t(design$u)
 }
 
-# Near the rank boundary, use binary equilibration and pivoted LDL^T.
-# This avoids inserting division by rounded square roots into the Schur
-# complements. In particular, an exact zero pivot need not become positive.
+# Error term of an IEEE binary64 product in the balanced LDL factorization.
+# The 2^27 + 1 splitter separates each operand into two shorter significands.
+product_roundoff <- function(x, y, product, multiply = `*`) {
+  x_split <- (2^27 + 1) * x
+  y_split <- (2^27 + 1) * y
+  x_high <- x_split - (x_split - x)
+  y_high <- y_split - (y_split - y)
+  x_low <- x - x_high
+  y_low <- y - y_high
+  ((multiply(x_high, y_high) - product) +
+    multiply(x_high, y_low) + multiply(x_low, y_high)) + multiply(x_low, y_low)
+}
+
+# The rounded sum and the part lost in that rounding.
+sum_parts <- function(x, y) {
+  value <- x + y
+  y_rounded <- value - x
+  list(value = value, correction = (x - (value - y_rounded)) + (y - y_rounded))
+}
+
+quotient_parts <- function(x, y, x_correction, y_correction) {
+  value <- x / y
+  product <- value * y
+  residual <- (x - product) - product_roundoff(value, y, product) +
+    x_correction - value * y_correction
+  sum_parts(value, residual / y)
+}
+
+# Binary equilibration keeps the pivots in sensible units. Carry a separate
+# roundoff term for the Schur matrix so elimination preserves weak residuals.
 balanced_psd_factor <- function(block) {
   dimension <- nrow(block)
   scale <- 2^floor(log2(sqrt(diag(block))))
   remaining <- (block / outer(scale, scale, pmin)) / outer(scale, scale, pmax)
   remaining <- (remaining + t(remaining)) / 2
+  correction <- matrix(0, dimension, dimension)
   remaining_rows <- seq_len(dimension)
   factor <- matrix(0, dimension, dimension)
   rank <- 0L
@@ -61,15 +89,46 @@ balanced_psd_factor <- function(block) {
     pivot <- which.max(diag(remaining))
     diagonal <- remaining[pivot, pivot]
     if (diagonal <= 0) break
+
     pivot_column <- remaining[, pivot]
-    multipliers <- pivot_column / diagonal
-    factor[remaining_rows, column] <- multipliers * sqrt(diagonal)
+    pivot_correction <- correction[, pivot]
+    root <- sqrt(diagonal + pivot_correction[pivot])
+    square <- root^2
+    root_correction <- ((diagonal - square) - product_roundoff(root, root, square) +
+      pivot_correction[pivot]) / (2 * root)
+    loadings <- quotient_parts(pivot_column, root, pivot_correction, root_correction)
+    factor[remaining_rows, column] <- loadings$value + loadings$correction
     rank <- column
     keep <- seq_along(remaining_rows)[-pivot]
     if (length(keep) == 0L) break
-    remaining <- remaining[keep, keep, drop = FALSE] -
-      tcrossprod(pivot_column[keep], multipliers[keep])
-    remaining <- (remaining + t(remaining)) / 2
+
+    # Compute (S_ij S_kk - S_ik S_jk) / S_kk with a compensated
+    # numerator. Equal products of exactly rank-one entries cancel before
+    # division. Rescale the pivot block first to keep tiny products normal.
+    unit <- 2^floor(log2(diagonal))
+    pivot_value <- diagonal / unit
+    pivot_low <- pivot_correction[pivot] / unit
+    block_value <- remaining[keep, keep, drop = FALSE] / unit
+    block_low <- correction[keep, keep, drop = FALSE] / unit
+    col_value <- pivot_column[keep] / unit
+    col_low <- pivot_correction[keep] / unit
+    first <- block_value * pivot_value
+    first_low <- product_roundoff(block_value, pivot_value, first) +
+      block_low * pivot_value + block_value * pivot_low
+    second <- tcrossprod(col_value)
+    second_low <- product_roundoff(col_value, col_value, second, tcrossprod) +
+      tcrossprod(col_low, col_value) + tcrossprod(col_value, col_low)
+    difference <- sum_parts(first, -second)
+    numerator <- sum_parts(difference$value, difference$correction + first_low - second_low)
+    adjusted <- quotient_parts(numerator$value, pivot_value, numerator$correction, pivot_low)
+
+    # The exact Schur complement is symmetric. Copy the computed triangle
+    # without averaging the two stored terms at the rounding boundary.
+    remaining <- adjusted$value * unit
+    correction <- adjusted$correction * unit
+    lower <- lower.tri(remaining)
+    remaining[lower] <- t(remaining)[lower]
+    correction[lower] <- t(correction)[lower]
     remaining_rows <- remaining_rows[keep]
   }
   sweep(factor[, seq_len(rank), drop = FALSE], 1L, scale, "*")
@@ -135,6 +194,46 @@ scaled_sum_squares <- function(values, divisor = 1) {
   ((magnitude / sqrt(divisor)) * normalized)^2
 }
 
+# Compute B - A Y with compensated products and summation. The caller
+# equilibrates the operands to leave room for the binary64 splitter.
+square_residual <- function(matrix, solution, right) {
+  residual <- right
+  correction <- right * 0
+  for (column in seq_len(ncol(matrix))) {
+    lhs <- matrix[, column]
+    rhs <- solution[column, ]
+    product <- tcrossprod(lhs, rhs)
+    difference <- sum_parts(residual, -product)
+    updated <- sum_parts(difference$value, difference$correction + correction -
+      product_roundoff(lhs, rhs, product, tcrossprod))
+    residual <- updated$value
+    correction <- updated$correction
+  }
+  residual + correction
+}
+
+# One residual-checked refinement step for a severely ill-conditioned
+# square fit. Binary rescaling affects the residual units, not the solution.
+refine_square_solution <- function(matrix, right, solved) {
+  matrix_scale <- 2^floor(log2(max(abs(matrix))))
+  solution_scale <- 2^max(0, floor(log2(max(abs(solved)))) - 256)
+  unit <- matrix_scale * solution_scale
+  scaled_matrix <- matrix / matrix_scale
+  scaled_right <- if (is.finite(unit)) right / unit else (right / matrix_scale) / solution_scale
+  scaled_solved <- solved / solution_scale
+  if (any(!is.finite(scaled_right))) return(solved)
+  residual <- square_residual(scaled_matrix, scaled_solved, scaled_right)
+  step <- tryCatch(solve(scaled_matrix, residual, tol = 0), error = function(error) NULL)
+  if (is.null(step) || any(!is.finite(step))) return(solved)
+  candidate <- scaled_solved + step
+  unscaled <- candidate * solution_scale
+  if (all(is.finite(unscaled)) &&
+      max(abs(square_residual(scaled_matrix, candidate, scaled_right))) <= max(abs(residual))) {
+    return(unscaled)
+  }
+  solved
+}
+
 prediction_noise_risk <- function(design, covariance) {
   finite_matrix(covariance, "covariance")
   if (!all(dim(covariance) == design$p)) {
@@ -149,10 +248,19 @@ prediction_noise_risk <- function(design, covariance) {
     # For an untruncated square fit, compute X^{-T} B by applying a pivoted
     # solve to the factor itself. Forming the right singular vector projection
     # first can amplify its rounding residue in a weak direction.
-    prescale <- min(1, noise_sd)
-    solved <- tryCatch(solve(t(design$square_design), factor * prescale, tol = 0),
-                       error = function(error) NULL)
+    # Keep the nonzero right-hand side entries out of premature subnormal
+    # rounding. An exact binary prescale can still reduce solve overflow.
+    smallest_entry <- min(abs(factor[factor != 0]))
+    normal_shift <- log2(.Machine$double.xmin) - floor(log2(smallest_entry))
+    prescale <- 2^min(0, max(floor(log2(noise_sd)), normal_shift))
+    transposed <- t(design$square_design)
+    right <- factor * prescale
+    solved <- tryCatch(solve(transposed, right, tol = 0), error = function(error) NULL)
     if (!is.null(solved) && all(is.finite(solved))) {
+      singular_values <- design$singular_values
+      if (tail(singular_values, 1L) / singular_values[1L] < sqrt(.Machine$double.eps)) {
+        solved <- refine_square_solution(transposed, right, solved)
+      }
       entries <- solved * (noise_sd / prescale)
     }
   }

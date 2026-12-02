@@ -8,11 +8,15 @@ The main experiment fixes a nested Gaussian design with 48 rows. At each width, 
 - [Monte Carlo](monte-carlo.csv) independently draws training noise and test covariates conditional on the same matrices. Each scenario reports the observed mean squared prediction, its error relative to the analytic value, the Monte Carlo standard error (the sample standard deviation of the squared predictions divided by the square root of the number of pairs), and their ratio. The simulations check for discrepancies between the analytic and empirical risk. The largest standardized absolute discrepancy is 2.56.
 - [Core tests](../tests/test-core.R) cover exact and rank-truncated designs, endpoint angles, zero and flat spectra, tied weights, noise scaling, inverse thresholds and invalid inputs. They include the reported rank-one covariance cases with analytic risks 1, 1 and 4, and a rescaled envelope whose risk is $10^{-40}$. The [browser report](browser-parity.txt) compares the offline JavaScript kernel against the [R fixtures](browser-fixtures.csv), including reachable and unreachable cases and the zero, flat and endpoint settings.
 
+### Precision regressions
+
+The core suite checks a positive weak pivot with analytic risk $82/9$, an exact rank-one covariance with analytic risk 1, and a next-to-underflow noise scaling case with risk approximately $6.10\times10^{-47}$. The square-solve path uses binary rescaling and a compensated residual check for severe conditioning. The direct Gaussian risk regression simulates 200 independent calibration batches from a model with a weak projected direction. Feature-space second moments can lose that direction on rounding. The feature-first path has zero observed underbounds in this regression. Inputs are still represented in binary64. [Core tests](../tests/test-core.R), [target tests](../tests/test-target.R)
+
 ## Repeated designs and direction sampling
 
 ![Median and central empirical quantiles of doubling angles across three test eigenvalue floors.](repeated-thresholds.png)
 
-Each of the square sizes 32, 48 and 96 uses 100 independent Gaussian designs from its own explicit seed. The same draws at a given size are reused across test eigenvalue floors and spectrum settings. The focal design is the inherited exploratory seed and is separate from this study. At size 48 and floor 0.002, 15 of the 100 study designs have a doubling angle no larger than the focal angle. The exact 95% binomial interval for this share is 8.65%–23.53%, and the theoretical lower bound is 0.524°. The historical pilot quantiles are still verified in the [run log](run-summary.txt).
+Each of the square sizes 32, 48 and 96 uses 100 independent Gaussian designs from its own explicit seed. The same draws at a given size are reused across test eigenvalue floors and spectrum settings. The focal design is the inherited exploratory seed and is separate from this study. At size 48 and floor 0.002, 15 of the 100 study designs have a doubling angle no larger than the focal angle. The exact 95% binomial interval for this share is 8.65%–23.53%, and the theoretical lower bound is approximately 0.524°. The historical pilot quantiles are still verified in the [run log](run-summary.txt).
 
 | Size | Test floor | p10 | Median | p90 | Unreachable by 24° | Unreachable by 90° |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -35,9 +39,9 @@ Trace normalization sets the leading eigenvalue to $h=(n-(n-k)\ell)/k$ for these
 | 48 | 23.954 | 0.701° | 0.701° |
 | 96 | 47.906 | 0.474° | 0.609° |
 
-The lower bound stays at 0.524° in the common-spectrum column. Under trace normalization it falls from 0.641° at size 32 to 0.370° at size 96. The remaining decrease under a common spectrum is a property of these sampled design sizes. [Common-spectrum summary](repeated-fixed-spectrum.csv)
+The lower bound stays at approximately 0.524° in the common-spectrum column. Under trace normalization it falls from 0.641° at size 32 to 0.370° at size 96. The remaining decrease under a common spectrum is a property of these sampled design sizes. [Common-spectrum summary](repeated-fixed-spectrum.csv)
 
-At the square point of the 48-row study, the median aligned risk is 0.67 and the median worst risk at 5° is 34.77. The latter has pointwise 95% interval 24.14–50.88. Its 90th percentile is 634.18, with the wider interval 255.18–4,990.14. The illustrated risk of 359.73 exceeds or equals that of 86 out of 100 draws (exact 95% binomial interval 77.63%–92.13%). This study measures absolute risk at interpolation. The seed remains illustrative. [Square-risk summary](square-risk-quantiles.csv), [seeded draws](square-risk-draws.csv)
+At the square point of the 48-row study, the median aligned risk is 0.67 and the median worst risk at 5° is 34.77. The latter has pointwise 95% interval 24.14–50.88. Its 90th percentile is 634.18, with the wider interval 255.18–4,990.14. The illustrated risk of 359.73 exceeds or equals that of 86 out of 100 draws (exact 95% binomial interval 77.63%–92.13%). This study measures absolute risk at interpolation. The seed remains illustrative. Under the ideal untruncated square Gaussian model with a positive floor, the population mean of this noise risk is infinite. The quantiles and intervals describe the distribution without relying on that mean. [Derivation](../paper/technical-note.md#conditional-prediction-variance) [Square-risk summary](square-risk-quantiles.csv), [seeded draws](square-risk-draws.csv)
 
 ![Exact worst-case risk and the median and 90th percentile among random directions at the same five-degree angle.](direction-risk.png)
 
@@ -51,12 +55,12 @@ Two synthetic population target covariances are specified in feature coordinates
 
 The descriptive angles below come from 2,048 calibration features and 250 row bootstraps. The risk certificate uses 4,096 calibration features, including those 2,048. The nominal cap is 19.32, twice the aligned variance risk. A prespecified operator-norm residual limit of 0.001 adds 0.483 risk units to the envelope and reduces the budget from 1.689° to 1.647°.
 
-| Target | Est. angle (bootstrap p10–p90) | Chi-square upper angle | Angle-based upper risk | Direct upper risk | Minimum norm MC ± MCSE | Ridge MC ± MCSE |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Stable | 0.73° (0.73°–0.81°) | 1.01° | 13.58 | 10.44 | 9.49 ± 0.11 | 0.189 ± 0.001 |
-| Shifted | 20.06° (20.02°–20.11°) | 20.69° | 1,398.08 | 207.60 | 196.64 ± 2.35 | 1.322 ± 0.013 |
+| Target | Est. angle (bootstrap p10–p90) | Chi-square upper angle | Angle-based upper risk | Direct Bonferroni upper | Direct weighted upper | Minimum norm MC ± MCSE | Ridge MC ± MCSE |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stable | 0.73° (0.73°–0.81°) | 1.01° | 13.58 | 10.44 | 10.13 | 9.49 ± 0.11 | 0.189 ± 0.001 |
+| Shifted | 20.06° (20.02°–20.11°) | 20.69° | 1,398.08 | 207.60 | 201.52 | 196.64 ± 2.35 | 1.322 ± 0.013 |
 
-The calibrated upper angle uses a chi-square bound on the top eigenvalue of the uncentered second moment in the fixed reference complement. Insert it into the exact envelope and add the residual allowance. The nominal target plane must lie in the retained training space. The direct upper limit comes from Gaussian projection variances in the fixed coefficient-map directions with a Bonferroni allocation. Both bounds use the same calibration features and error budget. The displayed decisions use the chi-square angle rule alone. A combined deployment rule would require its own joint error allocation. The stable target is cleared by both limits. The earlier singular-value angle method gives upper risks of 17.69 and 1,861.52, respectively. For the shifted target, independent holdout features give simultaneous Bonferroni chi-square intervals of 193.31–202.45 for minimum norm and 1.292–1.353 for ridge. Their locations relative to the cap support selecting ridge. If neither estimator can be certified by the applicable rule, the screen gives an inconclusive decision.
+The calibrated upper angle uses a chi-square bound on the top eigenvalue of the uncentered second moment in the fixed reference complement. Insert it into the exact envelope and add the residual allowance. The nominal target plane must lie in the retained training space. Both direct limits first project the raw Gaussian rows into fixed coefficient-map directions. One applies a Bonferroni allocation and the other a weighted chi-square lower-tail comparison. The methods use the same calibration features and error budget. The displayed decisions use the chi-square angle rule alone. A combined deployment rule would require its own joint error allocation. All three of these limits clear the stable target. The earlier singular-value angle method gives upper risks of 17.69 and 1,861.52, respectively. For the shifted target, independent holdout features give simultaneous Bonferroni chi-square intervals of 193.31–202.45 for minimum norm and 1.292–1.353 for ridge. Their locations relative to the cap support selecting ridge. If neither estimator can be certified by the applicable rule, the screen gives an inconclusive decision.
 
 The angle certificate spends 2.5% error probability and the two holdout intervals share another 2.5%. The resulting joint bound applies under centered Gaussian sampling and the prespecified model discrepancy. The bootstrap ranges describe variability and play no role in the decision. Each paired Monte Carlo comparison uses 50,000 independent training-noise and target-feature pairs. Its standard errors measure simulation noise, distinct from the Gaussian decision intervals. The ridge penalty is 0.1 in the unnormalized Gram matrix. [Case results](target-case.csv), [calibration proof](../paper/technical-note.md#a-gaussian-target-screen-with-a-spectral-allowance)
 
@@ -64,20 +68,39 @@ The angle certificate spends 2.5% error probability and the two holdout interval
 
 Set both principal angles just below the nominal threshold and place a trace-zero ±0.001 perturbation in low-variance directions selected using the fixed source design. At 1.679° the nominal model attains 19.211 below the cap of 19.325. The perturbed risk is 19.693 and the corrected envelope is 19.694. An exact population angle within the nominal budget can therefore accompany excess risk. This deliberately aligned stress scenario differs from the independent population examples above.
 
-For four population angles, draw 400 independent sample moments using their Wishart law at the same 4,096-feature calibration size. All three confidence methods use one-sided error probability 2.5% on each same sample. The direct method applies a Bonferroni trace limit. The two angle methods apply the spectral residual allowance and use either a Gaussian lower singular-value bound or the top-eigenvalue chi-square bound. The point rules have no coverage calibration.
+For eight angle pairs, including unequal rotations, generate 400 calibration batches of 4,096 raw Gaussian feature rows per configuration. The same rows go to all four methods with the same 2.5% one-sided error budget. The direct trace calculations project before squaring. The two angle methods apply the spectral residual allowance and use either the lower singular-value inequality or the top-eigenvalue chi-square bound. The weighted direct method uses the rank-one lower-tail comparison proved in the technical note.
 
-| Population angle | True risk | Nominal point | Adjusted point | Singular-value angle | Chi-square angle | Direct trace |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1.139° | 14.541 | 400/400 | 400/400 | 0/400 | 400/400 | 400/400 |
-| 1.639° | 19.244 | 297/400 | 38/400 | 0/400 | 0/400 | 0/400 |
-| 1.679° | 19.693 | 55/400 | 1/400 | 0/400 | 0/400 | 0/400 |
-| 1.699° | 19.922 | 9/400 | 0/400 | 0/400 | 0/400 | 0/400 |
+| Principal angles | True risk | Singular-value angle | Chi-square angle | Direct Bonferroni | Direct weighted |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1.139°, 1.139° | 14.541 | 0/400 | 400/400 | 400/400 | 400/400 |
+| 1.609°, 1.609° | 18.914 | 0/400 | 0/400 | 2/400 | 56/400 |
+| 1.639°, 1.639° | 19.244 | 0/400 | 0/400 | 0/400 | 11/400 |
+| 1.654°, 1.654° | 19.411 | 0/400 | 0/400 | 0/400 | 2/400 |
+| 1.679°, 1.679° | 19.693 | 0/400 | 0/400 | 0/400 | 1/400 |
+| 1.699°, 1.699° | 19.922 | 0/400 | 0/400 | 0/400 | 0/400 |
+| 1.714°, 0.857° | 19.720 | 0/400 | 0/400 | 0/400 | 0/400 |
+| 0.935°, 1.869° | 13.549 | 0/400 | 0/400 | 400/400 | 400/400 |
 
-At 1.679°, the nominal point rule's false-clear rate is 13.75% (exact 95% binomial interval 10.53%–17.52%). Each confidence rule had zero observed false clearances in that scenario (pointwise exact 95% interval 0%–0.92%). The old angle limit also deferred both truly below-cap settings. The chi-square angle and direct trace limits clear the 14.541 setting and still defer the closer below-cap setting. Direct estimation can be tighter because it measures target risk itself and does not need the residual assumption. The angle limit supplies a geometric interpretation and can be expressed as a budget. Coverage depends on the Gaussian model. [Stress data, rates and exact intervals](target-boundary.csv)
+At 1.639°, the weighted method clears 11/400 (2.75%, exact 95% binomial interval 1.38%–4.87%). Across the two above-cap scenarios where that method cleared, the observed false-clear counts were 2/400 and 1/400. These are separate simulation outcomes. The 13.549 case has a large tilt assigned to the less influential direction. Both direct methods clear it while the angular methods defer. The direct comparison can use observed direction-specific risk and avoids specifying a two-level spectrum. The geometric limit describes the risk across an entire angular budget. [Raw-row stress data, point-rule counts and exact intervals](target-boundary.csv)
 
 ### Nonzero signal
 
 With both estimators fixed, add a signal of Euclidean norm 40 along the weakest source singular direction. The full-rank minimum-norm fit remains unbiased. Ridge reduces variance while adding squared bias. In the stable target the analytic total excess risks are 9.64 for minimum norm and 30.68 for ridge, with 30.48 of the latter from bias. In the shifted target the corresponding analytic risks are 197.92 and 659.02. Paired Monte Carlo estimates and standard errors are recorded alongside the decomposition. This constructed signal tests the scope of the variance-only screen. [Signal comparison](target-signal.csv)
+
+## Measured covariate shift
+
+The Wine Quality data provide recorded red- and white-wine chemical measurements. After deduplicating the eleven predictors within each domain, a fixed split uses 128 red rows for scaling, and 400 calibration plus 400 holdout rows per domain. Each of 100 square source designs uses eleven rows drawn without replacement from the remaining red training pool. Different designs can reuse training rows. All share the frozen target splits, so the following are descriptive counts. The risk is the variance induced by hypothetical unit-variance training label noise. The recorded wine scores are excluded. [Data source and license](../data/README.md)
+
+For each domain, the two-level model is fit only on calibration predictors. Use their leading two-dimensional eigenspace and the midrange eigenvalue in each of the two spectral bands. The calibration residual is the operator norm between that fitted second moment and the empirical second moment. The holdout residual uses the same frozen model and disjoint feature rows. Second moments are in the red preprocessing coordinates and include any target mean shift.
+
+| Target | Calibration residual | Holdout residual | Angular calibration clears | Direct calibration clears | Minimum norm within cap on holdout | Ridge within cap on holdout |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Red | 0.814 | 1.144 | 0/100 | 100/100 | 100/100 | 100/100 |
+| White | 8.436 | 9.481 | 0/100 | 18/100 | 11/100 | 91/100 |
+
+For each design, the cap is twice the direct red calibration risk, so the direct rule clears red by construction. Direct risk is evaluated by projecting each row onto the fixed coefficient map and averaging its squared norm. The angular calibration comparison adds the calibration residual times the risk-operator trace. It deferred all 100 white cases. The direct rule cleared 18 white cases in calibration, and 7 of those had holdout risk above the cap. A fixed ridge penalty of 0.1 can lower noise variance in this exercise. The white-domain median holdout risk was 2.856 times the cap for minimum norm and 0.220 times the cap for ridge. The constructed nonzero-signal study above shows why the variance ordering alone does not settle prediction performance.
+
+The calibration residual was smaller than the holdout residual in both domains. An empirical fit residual alone cannot justify a population bound. A defensible external bound can add a calibrated covariance-error radius to the fitted residual by the triangle inequality. For the measured rows this section reports empirical comparisons and does not invoke the Gaussian certificate. For a counterfactual at a common spectrum, the largest angle between the red and white calibration planes was 86.37°, and all 100 white-plane risks were verified inside the arbitrary-reference envelope centered on the red plane. [Summary](measured-shift.csv), [per-design data](measured-shift-draws.csv), [arbitrary-reference R interface](../R/reference-budget.R)
 
 ## Rotation about a fitted target subspace
 

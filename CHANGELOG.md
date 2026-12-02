@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Preserve resolved weak covariance pivots with compensated arithmetic and avoid subnormal scaling loss.
+- Compute direct Gaussian risk bounds on the feature projections and compare a weighted chi-square bound.
+- Add an arbitrary-reference bounds interface and a measured-covariate shift study using Wine Quality data.
+- Report the population-mean caveat at square Gaussian interpolation and clarify explorer threshold outcomes.
+
 - Preserve covariance rank in the factored trace and resolve extreme covariance and inverse-square scales.
 - Document the retained-space condition for angle certification and compare same-sample risk decisions at matched error budgets.
 - Give each repeated-design study a dedicated seed and quantify absolute interpolation risk and uncertainty.

@@ -27,6 +27,18 @@ function crossingAngle(terms, target, cap = 90) {
   return Math.min(cap, Math.asin(Math.sqrt(requiredMass)) * 180 / Math.PI);
 }
 
+function targetCrossing(terms, multiplier, cap) {
+  const target = multiplier * terms.aligned;
+  if (!Number.isFinite(target) || multiplier < 0) return { kind: 'invalid', degrees: null };
+  if (target <= terms.aligned) return { kind: 'baseline', target, degrees: 0 };
+  const degrees = crossingAngle(terms, target, cap);
+  if (degrees !== null) return { kind: 'reachable', target, degrees };
+  const fullRangeAngle = crossingAngle(terms, target);
+  return fullRangeAngle === null
+    ? { kind: 'unreachable', target, degrees: null }
+    : { kind: 'beyond-cap', target, degrees: null, fullRangeAngle };
+}
+
 function doublingProfile(terms, cap) {
   const doubling = crossingAngle(terms, 2 * terms.aligned);
   const endDegrees = doubling === null ? cap : Math.min(cap, doubling);
@@ -37,7 +49,7 @@ function doublingProfile(terms, cap) {
   return { doubling, endDegrees, values };
 }
 
-const kernel = Object.freeze({ riskTerms, rotationMass, riskAt, crossingAngle, doublingProfile });
+const kernel = Object.freeze({ riskTerms, rotationMass, riskAt, crossingAngle, targetCrossing, doublingProfile });
 if (typeof module === 'object' && module.exports) {
   module.exports = kernel;
 } else {

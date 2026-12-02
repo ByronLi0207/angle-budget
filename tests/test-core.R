@@ -179,6 +179,51 @@ test("an exact zero covariance pivot stays zero and a positive pivot is kept", f
   assert_close(prediction_noise_risk(design, covariance), expected)
 })
 
+test("compensated covariance pivots preserve weak positive energy", function() {
+  factor <- rbind(c(1, 2), c(1, 0), c(0, 1))
+  x <- rbind(t(factor), c(1, -1, -2) * 2^-30)
+  covariance <- tcrossprod(factor)
+  covariance[2, 2] <- covariance[2, 2] + 2^-52
+  assert_close(prediction_noise_risk(design_spectrum(x), covariance), 82 / 9)
+
+  u <- c(1, 7)
+  x <- rbind(u, c(7, -1) * 2^-29)
+  covariance <- tcrossprod(u)
+  covariance[2, 2] <- covariance[2, 2] + 2^-47
+  expected <- 1 + (49 + 2^58) / 2500 * 2^-47
+  assert_close(prediction_noise_risk(design_spectrum(x), covariance), expected)
+})
+
+test("compensated covariance pivots preserve an exact nonbinary rank-one case", function() {
+  u <- c(11, 15)
+  x <- rbind(u, c(15, -11) * 2^-28)
+  assert_close(prediction_noise_risk(design_spectrum(x), tcrossprod(u)), 1)
+})
+
+test("the Schur complement retains exact rank under strong amplification", function() {
+  u <- c(18, 23)
+  x <- rbind(u, c(23, -18) * 2^-48)
+  covariance <- tcrossprod(u)
+  stopifnot(ncol(covariance_factor(covariance)) == 1L)
+  assert_close(prediction_noise_risk(design_spectrum(x), covariance), 1)
+})
+
+test("a compensated residual corrects an ill-conditioned square solve", function() {
+  u <- c(35, 37)
+  x <- rbind(u, c(37, -35) * 2^-48)
+  assert_close(prediction_noise_risk(design_spectrum(x), tcrossprod(u)), 1)
+})
+
+test("the square solve avoids premature rounding of a subnormal energy scale", function() {
+  noise <- .Machine$double.xmin * .Machine$double.eps
+  level <- 2 * noise
+  x <- diag(c(2, 1) * 1e-300)
+  design <- design_spectrum(x, noise_variance = noise, rank_tolerance = 0)
+  expected <- sum((sqrt(noise) / diag(x) * sqrt(level))^2)
+  actual <- prediction_noise_risk(design, diag(level, 2))
+  stopifnot(expected > 0, abs(actual / expected - 1) < 1e-12)
+})
+
 test("envelope combines covariance scale before inverse weights square to zero", function() {
   design <- design_spectrum(diag(c(2, 1) * 1e170))
   terms <- risk_components(design, 1, 0, 1e300)

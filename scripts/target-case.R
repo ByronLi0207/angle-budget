@@ -61,19 +61,23 @@ stopifnot(is.finite(budget), is.finite(corrected_budget), corrected_budget < bud
 
 largest_angle <- function(reference, candidate) max(principal_angles(reference, candidate))
 mcse <- function(loss) sd(loss) / sqrt(length(loss))
-calibration_certificates <- function(sample_covariance, draws) {
-  projected <- crossprod(source_complement, sample_covariance %*% source_complement)
-  # Use the average to remove roundoff antisymmetry in the compressed moment.
-  projected <- (projected + t(projected)) / 2
+calibration_certificates <- function(features) {
+  draws <- nrow(features)
+  projected <- features %*% source_complement
+  moment <- crossprod(projected / sqrt(draws))
   angles <- c(
     gaussian_singular_value = gaussian_angle_upper(
-      projected, draws, low, high, residual_limit, angle_alpha, bound = "singular-value"),
+      moment, draws, low, high, residual_limit, angle_alpha, bound = "singular-value"),
     gaussian_chi_square = gaussian_angle_upper(
-      projected, draws, low, high, residual_limit, angle_alpha)
+      moment, draws, low, high, residual_limit, angle_alpha)
   )
   risks <- vapply(angles, function(a) target_risk_upper(terms, a, residual_limit), numeric(1L))
-  risks <- c(risks, direct_bonferroni = gaussian_risk_upper(
-    sample_covariance, minimum, draws, angle_alpha))
+  prediction_features <- project_target_features(features, minimum)
+  risks <- c(risks,
+             direct_bonferroni = projected_gaussian_risk_upper(
+               prediction_features, angle_alpha, "bonferroni"),
+             direct_weighted_chi_square = projected_gaussian_risk_upper(
+               prediction_features, angle_alpha, "weighted-chi-square"))
   list(angles = angles, risks = risks)
 }
 
@@ -124,10 +128,13 @@ summarize_target <- function(scenario, seed) {
   # Augment calibration after preserving the initial examples' descriptive and holdout draws.
   extra <- t(rotate(population_basis, spectrum, certificate_size - calibration_size))
   certificate_samples <- rbind(calibration, extra)
-  sample_moment <- crossprod(certificate_samples) / certificate_size
-  certificates <- calibration_certificates(sample_moment, certificate_size)
-  upper_angle <- unname(certificates$angles["gaussian_chi_square"])
-  upper_risk <- unname(certificates$risks["gaussian_chi_square"])
+  certificates <- calibration_certificates(certificate_samples)
+  certificate <- gaussian_target_screen(certificate_samples, design, k, low,
+                                        residual_limit, risk_cap, known_zero_mean = TRUE,
+                                        high = high, alpha = angle_alpha)
+  upper_angle <- certificate$upper_angle
+  upper_risk <- certificate$upper_risk
+  stopifnot(isTRUE(all.equal(upper_risk, unname(certificates$risks["gaussian_chi_square"]))))
   min_interval <- gaussian_risk_interval(t(target_x), minimum, holdout_alpha / 2)
   ridge_interval <- gaussian_risk_interval(t(target_x), ridge, holdout_alpha / 2)
 
@@ -137,7 +144,7 @@ summarize_target <- function(scenario, seed) {
               abs(mean(loss_ridge) - exact_ridge) / mcse(loss_ridge),
               abs(mean(loss_diff) - (exact_min - exact_ridge)) / mcse(loss_diff))
   stopifnot(all(errors < 4.8))
-  cleared <- upper_risk <= risk_cap
+  cleared <- certificate$clear
   ridge_confirmed <- min_interval["lower"] > risk_cap && ridge_interval["upper"] <= risk_cap
   min_confirmed <- min_interval["upper"] <= risk_cap
   screen <- if (cleared) "certified within cap" else "compare on holdout"
@@ -161,6 +168,7 @@ summarize_target <- function(scenario, seed) {
     singular_angle_upper_deg = unname(certificates$angles["gaussian_singular_value"]),
     singular_envelope_upper = unname(certificates$risks["gaussian_singular_value"]),
     direct_bonferroni_upper = unname(certificates$risks["direct_bonferroni"]),
+    direct_weighted_chi_square_upper = unname(certificates$risks["direct_weighted_chi_square"]),
     assumed_residual_op = residual_limit,
     ridge_lambda = lambda, holdout_reps, minimum_exact = exact_min,
     minimum_mc = mean(loss_min), minimum_mcse = mcse(loss_min),
@@ -208,25 +216,31 @@ stopifnot(all(signals$minimum_bias < 1e-20),
 # Conditional stress configurations around the boundary. Their population
 # orientations are chosen using X, unlike the two independent examples.
 near_boundary <- function(degrees, repetitions) {
-  basis <- paired_rotation(design, k, degrees)
+  theta <- degrees_to_radians(degrees)
+  weak_basis <- design$v[, p + 1L - seq_len(k), drop = FALSE]
+  basis <- sweep(strong_basis, 2L, cos(theta), "*") +
+    sweep(weak_basis, 2L, sin(theta), "*")
   complementary <- qr.Q(qr(basis), complete = TRUE)[, -seq_len(k), drop = FALSE]
   axes <- complementary %*% eigen(crossprod(complementary, m %*% complementary),
                                    symmetric = TRUE)$vectors
   perturbations <- rep(c(residual_limit, -residual_limit), each = (p - k) / 2)
-  covariance <- stress_covariance(basis, low, high) + sweep(axes, 2, perturbations, "*") %*% t(axes)
+  population_basis <- cbind(basis, axes)
+  population_values <- c(rep(high, k), low + perturbations)
+  covariance <- tcrossprod(sweep(population_basis, 2L, sqrt(population_values), "*"))
   true_risk <- trace_product(covariance, m)
   true_angle <- largest_angle(strong_basis, basis)
 
-  # These Wishart draws have the same distribution as the second moments
-  # calculated from independent centered Gaussian calibration features.
-  moments <- rWishart(repetitions, certificate_size, covariance) / certificate_size
+  # Each method receives the same raw rows. The two direct trace methods
+  # project those rows on the fixed prediction map before any squaring.
   assessments <- lapply(seq_len(repetitions), function(i) {
-    sample_moment <- moments[, , i]
+    features <- t(rotate(population_basis, population_values, certificate_size))
+    sample_moment <- crossprod(features) / certificate_size
     v <- eigen(sample_moment, symmetric = TRUE)$vectors[, seq_len(k), drop = FALSE]
     estimate <- largest_angle(strong_basis, v)
-    certificates <- calibration_certificates(sample_moment, certificate_size)
+    certificates <- calibration_certificates(features)
     list(angles = c(nominal_plugin = estimate, adjusted_plugin = estimate,
-                    certificates$angles, direct_bonferroni = NA_real_),
+                    certificates$angles, direct_bonferroni = NA_real_,
+                    direct_weighted_chi_square = NA_real_),
          risks = c(nominal_plugin = angle_risk(terms, estimate),
                    adjusted_plugin = target_risk_upper(terms, estimate, residual_limit),
                    certificates$risks))
@@ -239,7 +253,8 @@ near_boundary <- function(degrees, repetitions) {
   interval <- function(events) unname(binom.test(events, repetitions)$conf.int)
   clear_ci <- t(vapply(counts, interval, numeric(2L)))
   false_counts <- if (true_risk > risk_cap) counts else rep(NA_integer_, length(counts))
-  data.frame(angle_deg = degrees, cap = risk_cap, nominal_budget_deg = budget,
+  data.frame(angle_deg = max(degrees), angle_1_deg = degrees[1L], angle_2_deg = degrees[2L],
+    cap = risk_cap, nominal_budget_deg = budget,
     corrected_budget_deg = corrected_budget, true_risk,
     nominal_population_envelope = angle_risk(terms, true_angle),
     corrected_population_envelope = target_risk_upper(terms, true_angle, residual_limit),
@@ -252,8 +267,11 @@ near_boundary <- function(degrees, repetitions) {
     risk_undercoverage_count = unname(rowSums(risk_uppers < true_risk)))
 }
 set.seed(20261207)
-boundary <- do.call(rbind, lapply(budget + c(-0.55, -0.05, -0.01, 0.01),
-                                 near_boundary, repetitions = 400L))
+equal_angles <- lapply(budget + c(-0.55, -0.08, -0.05, -0.035, -0.01, 0.01),
+                       rep, times = k)
+unequal_angles <- list(c(1, 0.5) * (budget + 0.025), c(0.5, 1) * (budget + 0.18))
+boundary_settings <- c(equal_angles, unequal_angles)
+boundary <- do.call(rbind, lapply(boundary_settings, near_boundary, repetitions = 400L))
 
 # A non-invariant reference: top eigenspace estimated on the shifted calibration set.
 set.seed(20261206)
@@ -317,7 +335,7 @@ for (i in seq_len(nrow(decisions))) {
 cat(sprintf("Off-axis derivative %.6f per radian; %d admissible random rotations checked.\n",
             slope, sum(local_checks$draws)))
 cat(sprintf("Near-cap reruns: %d configurations, %d draws per configuration and the same %.3f calibration error budget.\n",
-            length(unique(boundary$angle_deg)), boundary$repetitions[1L], angle_alpha))
+            length(boundary_settings), boundary$repetitions[1L], angle_alpha))
 print(boundary[, c("angle_deg", "true_risk", "method", "clear_count", "risk_undercoverage_count")],
       row.names = FALSE, digits = 5)
 cat(sprintf("With a weak-direction signal, stable risks are %.3f (minimum norm) and %.3f (ridge).\n",

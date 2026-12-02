@@ -39,7 +39,7 @@ segments(1.008, focal_y[3L] * .88, 1.056, .53, col = neutral, lwd = .85)
 text(1.065, .53, focal_labels[3L], adj = c(0, .5), col = ink, cex = 1.06)
 
 # The inset occupies the upper-right area above the width curves.
-par(fig = c(.670, .918, .585, .785), mar = rep(0, 4), new = TRUE)
+par(fig = c(.654, .918, .574, .785), mar = rep(0, 4), new = TRUE)
 plot.new()
 inset_end <- max(.8, 1.47 * focal$doubling_deg)
 inset_limit <- focal$aligned + (focal$risk_90 - focal$aligned) * sin(inset_end * pi / 180)^2
@@ -51,23 +51,23 @@ segments(focal$doubling_deg, 0, focal$doubling_deg, twice, col = neutral, lty = 
 lines(angles[angles <= inset_end], risk[angles <= inset_end], col = blue, lwd = 1.9)
 points(c(0, focal$doubling_deg), c(focal$aligned, twice), pch = 19, cex = .91,
        col = c(ink, blue), xpd = NA)
-axis(1L, at = c(0, focal$doubling_deg, inset_end),
-     labels = sprintf(c("%.0f°", "%.3f°", "%.2f°"), c(0, focal$doubling_deg, inset_end)),
-     col = NA, cex.axis = .76, col.axis = muted, line = -.6)
+axis(1L, at = c(0, focal$doubling_deg),
+     labels = c("0°", sprintf("%.3f°", focal$doubling_deg)),
+     col = NA, cex.axis = .94, col.axis = muted, line = -.6)
 axis(2L, at = c(focal$aligned, twice), labels = sprintf("%.2f", c(focal$aligned, twice)),
-     col = NA, cex.axis = .76, col.axis = muted, las = 1, line = -.6)
-mtext("Worst risk near alignment at p = n", side = 3, line = .12, adj = 0, cex = .89,
+     col = NA, cex.axis = .94, col.axis = muted, las = 1, line = -.6)
+mtext("Doubling at p = n", side = 3, line = .12, adj = 0, cex = 1.04,
       font = 2, col = ink)
 invisible(dev.off())
 
 begin_figure("validation/cover.png",
   sprintf("A tilt of about %.2f° can double noise risk\nat the interpolation threshold.", focal$doubling_deg),
-  sprintf("Worst conditional prediction variance from training label noise, p = n = %d", focal$n),
-  sprintf("One simulated Gaussian training design. The fixed test eigenvalue floor is %.3f.", focal$low),
+  sprintf("Noise variance for one simulated Gaussian design with p = n = %d", focal$n),
+  sprintf("The leading test directions rotate at a fixed eigenvalue floor of %.3f.", focal$low),
   "validation/focal.csv", tall = TRUE)
 plot.window(c(0, cap), c(0, max(risk) * 1.06))
 draw_axes(pretty(c(0, cap), 6), pretty(c(0, max(risk)), 5),
-  x_title = "Maximum principal angle (degrees)", y_title = "Prediction-noise risk")
+  x_title = "Maximum principal angle (degrees)", y_title = "Prediction-noise risk", tick_size = 1.15)
 lines(angles, risk, col = blue, lwd = 3.1)
 segments(0, twice, focal$doubling_deg, twice, col = neutral, lty = 2, lwd = 1.4)
 segments(focal$doubling_deg, 0, focal$doubling_deg, twice, col = neutral, lty = 2, lwd = 1.4)

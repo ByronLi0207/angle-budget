@@ -40,10 +40,10 @@ begin_figure <- function(path, title, subtitle, note, source, tall = FALSE) {
 }
 
 draw_axes <- function(x_ticks, y_ticks, x_labels = x_ticks, y_labels = y_ticks,
-                      x_title, y_title = NULL) {
+                      x_title, y_title = NULL, tick_size = .99) {
   abline(h = y_ticks, col = grid_color, lty = 3)
-  axis(1, x_ticks, x_labels, col = NA, col.axis = muted, cex.axis = .99, line = -.5)
-  axis(2, y_ticks, y_labels, col = NA, col.axis = muted, las = 1, cex.axis = .99, line = -.6)
+  axis(1, x_ticks, x_labels, col = NA, col.axis = muted, cex.axis = tick_size, line = -.5)
+  axis(2, y_ticks, y_labels, col = NA, col.axis = muted, las = 1, cex.axis = tick_size, line = -.6)
   mtext(x_title, side = 1, line = 1.30, col = ink, cex = 1.01)
   if (!is.null(y_title)) mtext(y_title, side = 2, line = 2.78, col = ink, cex = .84)
 }

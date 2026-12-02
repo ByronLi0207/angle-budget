@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
-const { doublingProfile, riskTerms } = require('../docs/risk.js');
+const { doublingProfile, riskTerms, targetCrossing } = require('../docs/risk.js');
 require('../docs/data.js');
 
 const design = globalThis.AngleBudgetData;
@@ -44,6 +44,30 @@ const checks = [
     assert.equal(flat.doubling, null);
     assert.equal(flat.endDegrees, 24);
     assert.ok(flat.values.every(point => point.risk === flat.values[0].risk));
+  }],
+  ['Zero and partial risk targets are already satisfied by the aligned baseline', () => {
+    const terms = riskTerms(square, design.k, design.defaultFloor);
+    for (const multiplier of [0, 0.5, 1]) {
+      assert.deepEqual(targetCrossing(terms, multiplier, 24), {
+        kind: 'baseline', target: multiplier * terms.aligned, degrees: 0,
+      });
+    }
+  }],
+  ['The target state distinguishes beyond the explorer cap from unreachable', () => {
+    const concentrated = riskTerms(square, design.k, design.defaultFloor);
+    const beyond = targetCrossing(riskTerms(square, design.k, 0.8), 2, 24);
+    assert.equal(beyond.kind, 'beyond-cap');
+    assert.equal(beyond.degrees, null);
+    assert.ok(beyond.fullRangeAngle > 24);
+    assert.equal(targetCrossing(riskTerms(square, design.k, 1), 2, 24).kind, 'unreachable');
+    assert.equal(targetCrossing(concentrated, 2, 24).kind, 'reachable');
+    assert.equal(targetCrossing(concentrated, -1, 24).kind, 'invalid');
+    assert.equal(targetCrossing(concentrated, NaN, 24).kind, 'invalid');
+  }],
+  ['An unreachable target explanation stays outside the collapsed controls', () => {
+    const targetMessage = html.indexOf('id="threshold"');
+    assert.ok(targetMessage !== -1 && targetMessage < html.indexOf('id="explorer-settings"'));
+    assert.match(html, /<p [^>]*id="threshold"[^>]*role="status"/);
   }],
   ['The article states the retained inverse and its default cutoff', () => {
     assert.match(method, /retained pseudoinverse/i);

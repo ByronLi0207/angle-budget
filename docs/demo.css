@@ -32,7 +32,7 @@
   flex-wrap: wrap;
   gap: 4px 13px;
   font-size: 15px;
-  margin-bottom: 3px;
+  margin-bottom: 12px;
 }
 
 .range-control, .target-control {
@@ -143,7 +143,7 @@ figcaption {
 
 #explorer-settings {
   font-size: 15px;
-  margin: 4px 0 16px;
+  margin: 8px 0;
 }
 
 #explorer-settings summary, #plot-data summary {

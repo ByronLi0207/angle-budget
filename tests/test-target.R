@@ -136,15 +136,85 @@ test("Gaussian risk intervals preserve finite endpoints when raw energy overflow
   assert_close(interval / 1e308, expected / 1e308)
 })
 
-test("direct trace upper bound uses the same moment, draws, and alpha", function() {
+test("the angle bound takes the square root before a tiny sine ratio underflows", function() {
+  design <- design_spectrum(diag(c(1e170, 1)), rank_tolerance = 0)
+  terms <- risk_components(design, 1, 0, 1e300)
+  pivot <- qchisq(0.025, 4096) / 4096
+  expected <- asin(sqrt(1e-40 / pivot) / sqrt(1e300)) * 180 / pi
+  upper <- gaussian_angle_upper(matrix(1e-40), 4096L, 0, 1e300, 0)
+  assert_close(upper / expected, 1)
+  truth <- angle_risk(terms, asin(1e-170) * 180 / pi)
+  stopifnot(target_risk_upper(terms, upper, 0) >= truth)
+})
+
+test("direct trace bounds use raw target rows and match the Gaussian pivots", function() {
   features <- rbind(c(2, 0), c(0, 1), c(1, 0), c(1, 1))
   fit <- diag(c(1, 2))
   alpha <- 0.025
   draws <- nrow(features)
-  sample_moment <- crossprod(features) / draws
-  expected <- sum((features %*% fit)^2) / qchisq(alpha / ncol(fit), draws)
-  assert_close(gaussian_risk_upper(sample_moment, fit, draws, alpha), expected)
-  assert_close(gaussian_risk_upper(sample_moment, matrix(0, 2, 1), draws, alpha), 0)
+  projected_energy <- sum((features %*% fit)^2)
+  expected <- projected_energy / qchisq(alpha / ncol(fit), draws)
+  assert_close(gaussian_risk_upper(features, fit, alpha), expected)
+  assert_close(gaussian_risk_upper(features, matrix(0, 2, 1), alpha), 0)
+  assert_close(gaussian_risk_upper(features, fit, alpha, bound = "weighted-chi-square"),
+               projected_energy / qchisq(alpha, draws))
+  old_call <- tryCatch(gaussian_risk_upper(crossprod(features) / draws, fit, draws, alpha),
+                       error = conditionMessage)
+  stopifnot(is.character(old_call))
+})
+
+test("weighted trace upper bound stays inside the guaranteed lower-tail regime", function() {
+  features <- rbind(c(2, 0), c(0, 1), c(1, 0), c(1, 1))
+  factor <- diag(2)
+  alpha <- 0.99
+  weighted <- gaussian_risk_upper(features, factor, alpha, bound = "weighted-chi-square")
+  stopifnot(sum(features^2) / weighted < nrow(features) - 2)
+  short <- features[1:2, ]
+  assert_close(gaussian_risk_upper(short, factor, alpha, bound = "weighted-chi-square"),
+               gaussian_risk_upper(short, factor, alpha))
+})
+
+test("projecting before squaring retains the weak target direction across repeated batches", function() {
+  RNGkind("Mersenne-Twister", "Inversion", "Rejection")
+  set.seed(350)
+  loadings <- rbind(c(1, 2), c(1, 0), c(0, 1))
+  x <- rbind(t(loadings), c(1, -1, -2) * 2^-30)
+  fit <- solve(x, tol = 0)
+  draws <- 4096L
+  alpha <- 0.025
+  bounds <- replicate(200, {
+    features <- matrix(rnorm(2 * draws), draws, 2) %*% t(loadings)
+    features[, 2L] <- features[, 2L] + 2^-26 * rnorm(draws)
+    gaussian_risk_upper(features, fit, alpha)
+  })
+  stopifnot(all(is.finite(bounds)), sum(bounds < 82 / 9) == 0L)
+})
+
+test("Gaussian target screen binds design, spectrum, cap, and centering assumptions", function() {
+  x <- diag(c(4, 2, 1, .5))
+  design <- design_spectrum(x, noise_variance = 4)
+  features <- rbind(diag(c(2, .2, .2, .2)), -diag(c(2, .2, .2, .2)))
+  terms <- risk_components(design, 1L, .03, 2)
+  result <- gaussian_target_screen(features, design, 1L, .03, .005, 8,
+                                   known_zero_mean = TRUE, high = 2)
+  z <- features %*% design$v[, -1L, drop = FALSE]
+  angle <- gaussian_angle_upper(crossprod(z) / nrow(z), nrow(z), terms$low, terms$high, .005)
+  assert_close(result$upper_angle, angle)
+  assert_close(result$upper_risk, target_risk_upper(terms, angle, .005))
+  assert_close(result$angle_budget, target_angle_budget(terms, 8, .005))
+  stopifnot(identical(result$clear, result$upper_risk <= 8))
+  no_mean <- tryCatch(gaussian_target_screen(features, design, 1L, .03, .005, 8,
+                                              known_zero_mean = FALSE),
+                      error = conditionMessage)
+  stopifnot(is.character(no_mean), grepl("known zero mean", no_mean))
+  truncated <- design_spectrum(x, rank_tolerance = .6)
+  no_plane <- tryCatch(gaussian_target_screen(features, truncated, 1L, .03, .005, 8,
+                                               known_zero_mean = TRUE),
+                       error = conditionMessage)
+  stopifnot(is.character(no_plane), grepl("retained", no_plane))
+  stopifnot(is.finite(gaussian_target_screen(features, truncated, 1L, .03, .005, 8,
+                                            known_zero_mean = TRUE,
+                                            plane_in_retained_space = TRUE)$upper_risk))
 })
 
 test("linear fit risk rejects invalid covariance and rescales large factors", function() {

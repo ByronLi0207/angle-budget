@@ -60,45 +60,95 @@ gaussian_angle_upper <- function(sample_complement, draws, low, high, residual_o
   }
   if (factor_squared <= 0) return(90)
   upper_peak <- sample_peak / factor_squared
-  sine_squared <- (upper_peak - low + residual_op) / (high - low)
-  asin(sqrt(max(0, min(1, sine_squared)))) * 180 / pi
+  gap <- high - low
+  excess <- max(0, min(gap, (upper_peak - low) + residual_op))
+  # The squared sine can underflow even when its root and the risk
+  # contribution are representable.
+  sine <- sqrt(excess) / sqrt(gap)
+  asin(min(1, sine)) * 180 / pi
+}
+
+# The centered Gaussian model requires the zero mean to be known. All
+# geometry and noise scales are taken from the fixed retained design.
+gaussian_target_screen <- function(features, design, k, low, residual_op, cap,
+                                   known_zero_mean, high = NULL, alpha = 0.025,
+                                   plane_in_retained_space = FALSE,
+                                   bound = c("chi-square", "singular-value")) {
+  bound <- match.arg(bound)
+  finite_matrix(features, "features")
+  scalar_in_range(cap, "cap", 0)
+  if (!isTRUE(known_zero_mean)) {
+    stop("Gaussian target features must have known zero mean", call. = FALSE)
+  }
+  if (ncol(features) != design$p) {
+    stop("target features and training design must share the feature dimension", call. = FALSE)
+  }
+  if (design$rank < design$p && !isTRUE(plane_in_retained_space)) {
+    stop("the nominal target plane must be in the retained training space", call. = FALSE)
+  }
+  terms <- risk_components(design, k, low, high)
+  complement <- design$v[, -seq_len(k), drop = FALSE]
+  projected <- project_target_features(features, complement)
+  moment <- crossprod(projected / sqrt(nrow(projected)))
+  upper_angle <- gaussian_angle_upper(moment, nrow(projected), terms$low, terms$high,
+                                      residual_op, alpha, bound)
+  upper_risk <- target_risk_upper(terms, upper_angle, residual_op)
+  list(upper_angle = upper_angle, upper_risk = upper_risk,
+       angle_budget = target_angle_budget(terms, cap, residual_op),
+       clear = upper_risk <= cap)
+}
+
+project_target_features <- function(features, factor) {
+  finite_matrix(features, "features")
+  finite_matrix(factor, "factor")
+  if (ncol(features) != nrow(factor)) {
+    stop("target features and factor must share the feature dimension", call. = FALSE)
+  }
+  projected <- features %*% factor
+  finite_matrix(projected, "projected features")
+  projected
 }
 
 # For centered Gaussian rows, each projected energy divided by its population
 # variance is chi-square. Bonferroni permits dependent fixed projections.
 gaussian_risk_interval <- function(features, factor, alpha) {
-  finite_matrix(features, "features")
-  finite_matrix(factor, "factor")
   scalar_in_range(alpha, "alpha", 0, 1)
-  if (ncol(features) != nrow(factor) || alpha == 0 || alpha == 1) {
-    stop("need matching feature dimensions and 0 < alpha < 1", call. = FALSE)
-  }
-  projected <- features %*% factor
-  draws <- nrow(features)
-  log_tail <- log(alpha) - log(2 * ncol(factor))
+  if (alpha == 0 || alpha == 1) stop("need 0 < alpha < 1", call. = FALSE)
+  projected <- project_target_features(features, factor)
+  draws <- nrow(projected)
+  log_tail <- log(alpha) - log(2 * ncol(projected))
   lower_pivot <- qchisq(log_tail, draws, log.p = TRUE, lower.tail = FALSE)
   upper_pivot <- qchisq(log_tail, draws, log.p = TRUE)
   upper <- if (upper_pivot > 0) scaled_sum_squares(projected, upper_pivot) else Inf
   c(lower = scaled_sum_squares(projected, lower_pivot), upper = upper)
 }
 
-# Direct one-sided trace comparator on the same Gaussian sample moment and
-# error budget. The columns of factor are fixed before seeing target data.
-gaussian_risk_upper <- function(sample_moment, factor, draws, alpha) {
-  finite_matrix(sample_moment, "sample_moment")
-  finite_matrix(factor, "factor")
-  scalar_in_range(draws, "draws", 1)
+projected_gaussian_risk_upper <- function(projected, alpha, bound) {
   scalar_in_range(alpha, "alpha", 0, 1)
-  if (!all(dim(sample_moment) == nrow(factor)) || draws != floor(draws) ||
-      alpha == 0 || alpha == 1) {
-    stop("need matching feature dimensions, an integer draw count, and 0 < alpha < 1",
-         call. = FALSE)
+  if (alpha == 0 || alpha == 1) stop("need 0 < alpha < 1", call. = FALSE)
+  draws <- nrow(projected)
+  if (bound == "weighted-chi-square" && draws > 2L) {
+    # The rank-one weights majorize the unknown covariance weights. The
+    # gamma lower-tail comparison is valid strictly below N - 2.
+    cap <- (draws - 2) * (1 - .Machine$double.eps)
+    pivot <- min(qchisq(alpha, draws), cap)
+  } else {
+    log_tail <- log(alpha) - log(ncol(projected))
+    pivot <- qchisq(log_tail, draws, log.p = TRUE)
   }
-  projected <- crossprod(covariance_factor(sample_moment), factor)
-  log_tail <- log(alpha) - log(ncol(factor))
-  pivot <- qchisq(log_tail, draws, log.p = TRUE) / draws
   if (pivot <= 0) return(Inf)
   scaled_sum_squares(projected, pivot)
+}
+
+# One-sided trace bound from raw centered Gaussian features. Project first:
+# a rounded feature-space covariance can erase weak but important directions.
+# For unit noise, factor is the fixed coefficient map L; otherwise supply
+# sqrt(noise_variance) * L. Both choices target E||factor' z||^2.
+gaussian_risk_upper <- function(features, factor, alpha,
+                                bound = c("bonferroni", "weighted-chi-square")) {
+  bound <- match.arg(bound)
+  projected <- project_target_features(features, factor)
+  projected_gaussian_risk_upper(projected, alpha, bound)
 }
 
 # Conditional target risk of a linear estimator. fit maps training responses to
