@@ -16,8 +16,7 @@ begin_figure <- function(path, title, subtitle, note, source, tall = FALSE) {
   par(mar = rep(0, 4), family = "sans", xaxs = "i", yaxs = "i")
   plot.new()
   plot.window(c(0, 1), c(0, 1))
-  segments(.07, .955, .93, .955, col = ink, lwd = .85)
-  segments(.07, .040, .93, .040, col = ink, lwd = .85)
+  if (!tall) segments(.07, .955, .93, .955, col = ink, lwd = .85)
   lines <- strsplit(title, "\n", fixed = TRUE)[[1L]]
   title_steps <- if (tall) .052 else .056
   for (i in seq_along(lines)) {

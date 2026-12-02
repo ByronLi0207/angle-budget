@@ -9,7 +9,7 @@
     return;
   }
 
-  const { riskTerms, rotationMass, riskAt, crossingAngle } = kernel;
+  const { riskTerms, rotationMass, riskAt, crossingAngle, doublingProfile } = kernel;
   const { n, k, designs, focal } = data;
   const focusIndex = designs.findIndex(row => row.p === n);
   const focus = designs[focusIndex];
@@ -19,6 +19,7 @@
   const jump = byId('jump');
   const figure = byId('interactive-figure');
   const svg = byId('chart');
+  const profileSvg = byId('angle-profile');
   const cap = Number(angleInput.max);
   const ns = 'http://www.w3.org/2000/svg';
   const formatters = Object.fromEntries([0, 2, 3, 4].map(digits => [digits, new Intl.NumberFormat('en-US', {
@@ -46,7 +47,9 @@
   ];
   let targetAngle = null;
   let plotRows = [];
+  let profile = null;
   let plottedWidth = 0;
+  let profileWidth = 0;
 
   function addSvg(parent, tag, attributes, content) {
     const element = document.createElementNS(ns, tag);
@@ -155,6 +158,70 @@
     }
   }
 
+  function drawProfile(width) {
+    if (width <= 0 || profile === null) return;
+    profileWidth = width;
+    const height = 205;
+    const left = 5;
+    const right = width - 5;
+    const top = 25;
+    const bottom = height - 46;
+    const { doubling, endDegrees, values } = profile;
+    const aligned = values[0].risk;
+    const endRisk = values[values.length - 1].risk;
+    const reachesDouble = doubling !== null && doubling <= cap;
+    const x = degrees => left + degrees * (right - left) / endDegrees;
+    const y = risk => bottom - 5 - (risk / aligned - 1) * (bottom - top - 5);
+    const blue = '#006699';
+    const lastLabel = reachesDouble ? 'doubled' : 'at cap';
+    const angleLabel = (reachesDouble && endDegrees !== Number(endDegrees.toFixed(2)) ? '≈' : '') +
+      angleText(endDegrees);
+    const endY = y(endRisk);
+    const startY = y(aligned);
+    const guideY = y(2 * aligned);
+
+    profileSvg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+    profileSvg.replaceChildren();
+    addSvg(profileSvg, 'title', { id: 'profile-svg-title' }, 'Worst-case risk at interpolation by angle cap');
+    addSvg(profileSvg, 'desc', { id: 'profile-svg-description' },
+      'The curve starts at ' + fmt(aligned) + ' for zero rotation and reaches ' + fmt(endRisk) +
+      ' at ' + anglePhrase(endDegrees) + '.' + (reachesDouble ? ' This is double the aligned risk.' : ''));
+    if (reachesDouble) {
+      addSvg(profileSvg, 'line', {
+        x1: left, y1: guideY, x2: right, y2: guideY, stroke: '#b3b3b3', 'stroke-dasharray': '3 4',
+      });
+    }
+    addSvg(profileSvg, 'line', {
+      x1: left, y1: bottom, x2: right, y2: bottom, stroke: '#989fa5',
+    });
+    addSvg(profileSvg, 'line', {
+      x1: right, y1: endY, x2: right, y2: bottom, stroke: '#989fa5', 'stroke-dasharray': '3 4',
+    });
+    addSvg(profileSvg, 'polyline', {
+      points: values.map(({ degrees, risk }) => x(degrees).toFixed(2) + ',' + y(risk).toFixed(2)).join(' '),
+      fill: 'none', stroke: blue, 'stroke-width': '2.3',
+    });
+    addSvg(profileSvg, 'circle', { cx: left, cy: startY, r: 3.5, fill: '#333333' });
+    addSvg(profileSvg, 'circle', { cx: right, cy: endY, r: 3.5, fill: blue });
+    addSvg(profileSvg, 'text', {
+      x: left, y: startY - 12, class: 'profile-direct',
+    }, fmt(aligned) + ' aligned');
+    addSvg(profileSvg, 'text', {
+      x: right, y: endY - 12, 'text-anchor': 'end', class: 'profile-direct', style: 'fill:' + blue,
+    }, fmt(endRisk) + ' ' + lastLabel);
+    addSvg(profileSvg, 'text', { x: left, y: bottom + 19 }, '0°');
+    addSvg(profileSvg, 'text', { x: right, y: bottom + 19, 'text-anchor': 'end' }, angleLabel);
+    addSvg(profileSvg, 'text', {
+      x: (left + right) / 2, y: height - 5, 'text-anchor': 'middle',
+    }, 'Angle cap');
+
+    const status = byId('profile-readout');
+    status.hidden = reachesDouble;
+    status.textContent = reachesDouble ? '' : doubling === null
+      ? 'Doubling is unreachable through 90° at this spectrum.'
+      : 'Doubling needs ' + anglePhrase(doubling) + ', beyond the explorer’s ' + cap + '° cap.';
+  }
+
   function updateFigureTable() {
     if (!byId('plot-data').open) return;
     buildTable(byId('plot-rows'), plotRows.map(row => [
@@ -167,6 +234,7 @@
     const floor = floorInput.valueAsNumber;
     const multiplier = targetInput.valueAsNumber;
     const terms = riskTerms(focus, k, floor);
+    profile = doublingProfile(terms, cap);
     const target = multiplier * terms.aligned;
     const validTarget = Number.isFinite(target) && multiplier >= 0;
     targetAngle = validTarget ? crossingAngle(terms, target, cap) : null;
@@ -205,6 +273,7 @@
     byId('figure-title').textContent = `At ${anglePhrase(degrees)}, the worst risk at interpolation is ${fmt(worst)}.`;
     byId('readout').textContent = `At p = n, the worst risk is ${fmt(worst / terms.aligned)}× the aligned risk of ${fmt(terms.aligned)}. The test eigenvalues are ${fmt(terms.high, 3)} (×${k}) and ${fmt(floor, 3)} (×${n - k}).`;
     draw(svg.clientWidth);
+    drawProfile(profileSvg.clientWidth);
     updateFigureTable();
   }
 
@@ -276,13 +345,15 @@
   });
   byId('reset').addEventListener('click', reset);
   byId('plot-data').addEventListener('toggle', updateFigureTable);
-  byId('figure-subtitle').textContent = `Conditional label-noise risk by model width, from one nested Gaussian design with ${n} training observations`;
+  byId('figure-subtitle').textContent = 'Prediction-noise risk across widths in a nested Gaussian design (n = ' + n + ')';
   figure.hidden = false;
   byId('plot-data').hidden = false;
   reset();
 
   const observer = new ResizeObserver(() => {
     if (svg.clientWidth !== plottedWidth) draw(svg.clientWidth);
+    if (profileSvg.clientWidth !== profileWidth) drawProfile(profileSvg.clientWidth);
   });
   observer.observe(svg);
+  observer.observe(profileSvg);
 })();

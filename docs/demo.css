@@ -4,10 +4,20 @@
 }
 
 .figure-title {
-  border-top: 1px solid var(--rule);
-  border-bottom: 0;
-  margin: 14px 0 3px;
-  padding: 15px 0 0;
+  border: 0;
+  font-size: 19px;
+  margin: 0 0 3px;
+  padding: 0;
+}
+
+.figure-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr);
+  gap: 28px;
+}
+
+.figure-panels section {
+  min-width: 0;
 }
 
 .figure-subtitle {
@@ -20,9 +30,9 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  gap: 4px 13px;
   font-size: 15px;
-  margin-bottom: 5px;
+  margin-bottom: 3px;
 }
 
 .range-control, .target-control {
@@ -35,15 +45,19 @@
   flex-shrink: 0;
 }
 
-.range-control input {
-  width: 176px;
-  min-width: 60px;
+.figure-tools .range-control {
+  flex: 1 1 200px;
+  min-width: 200px;
 }
 
-.figure-tools .range-control {
-  flex: 1 1 180px;
-  min-width: 180px;
-  max-width: 460px;
+.figure-tools .angle-control {
+  max-width: 380px;
+}
+
+.figure-tools .floor-control {
+  flex-basis: 275px;
+  max-width: 370px;
+  margin-left: auto;
 }
 
 .figure-tools .range-control input {
@@ -89,8 +103,13 @@ button:disabled {
   outline-offset: 3px;
 }
 
-#chart {
+#chart, #angle-profile {
   display: block;
+}
+
+#angle-profile .profile-direct {
+  font-size: 13px;
+  font-weight: 600;
 }
 
 #chart text {
@@ -124,7 +143,7 @@ figcaption {
 
 #explorer-settings {
   font-size: 15px;
-  margin: 8px 0;
+  margin: 4px 0 16px;
 }
 
 #explorer-settings summary, #plot-data summary {
@@ -137,6 +156,7 @@ figcaption {
 
 #explorer-settings .controls {
   gap: 8px 18px;
+  margin-bottom: 4px;
 }
 
 .target-readout {
@@ -185,6 +205,17 @@ figcaption {
   margin-bottom: 8px;
 }
 
+@media (max-width: 700px) {
+  .figure-panels {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  .figure-tools .floor-control {
+    margin-left: 0;
+    max-width: none;
+  }
+}
+
 @media (max-width: 480px) {
   body { line-height: 1.5; }
   main { padding-top: 18px; }
@@ -193,7 +224,7 @@ figcaption {
   .topbar .name { margin-right: 0; }
   .topbar a { font-size: 14px; }
   .figure-tools { gap: 4px 10px; }
-  #explorer-settings .range-control { width: 100%; }
-  #explorer-settings .range-control input { max-width: unset; flex: 1; }
-  .figure-title { font-size: 20px; }
+  .figure-tools .angle-control { min-width: 155px; flex-basis: 150px; }
+  .figure-tools .floor-control { flex-basis: 100%; }
+  .figure-title { font-size: 19px; }
 }

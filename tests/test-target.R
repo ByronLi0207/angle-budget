@@ -48,7 +48,16 @@ test("a residual-adjusted budget handles all, none, equality, and interior", fun
   assert_close(target_angle_budget(terms, target_risk_upper(terms, angle, 0.05), 0.05), angle)
 })
 
-test("Gaussian angle bound conservatively inflates the complement variance", function() {
+test("the target residual allowance is applied before inverse-square underflow", function() {
+  design <- design_spectrum(diag(c(2, 1) * 1e170))
+  terms <- risk_components(design, 1L, 0, 1e300)
+  residual_op <- 1e300
+  cap <- target_risk_upper(terms, 30, residual_op)
+  assert_close(cap / 1e-40, 1.25 + 0.25 + 0.75 * 0.25)
+  assert_close(target_angle_budget(terms, cap, residual_op), 30)
+})
+
+test("singular-value angle baseline conservatively inflates the complement variance", function() {
   theta <- 11
   low <- 0.02
   high <- 1
@@ -58,9 +67,43 @@ test("Gaussian angle bound conservatively inflates the complement variance", fun
   scale <- (1 - sqrt(3 / draws) - sqrt(2 * log(2 / alpha) / draws))^2
   true_peak <- low + (high - low) * sin(theta * pi / 180)^2 - eps
   observed <- diag(scale * c(true_peak, low, low))
-  angle <- gaussian_angle_upper(observed, draws, low, high, eps, alpha)
+  angle <- gaussian_angle_upper(observed, draws, low, high, eps, alpha, bound = "singular-value")
   assert_close(angle, theta)
-  stopifnot(gaussian_angle_upper(observed, 3L, low, high, eps, alpha) == 90)
+  stopifnot(gaussian_angle_upper(observed, 3L, low, high, eps, alpha,
+                                  bound = "singular-value") == 90)
+})
+
+test("projected chi-square angle bound uses a fixed population Rayleigh direction", function() {
+  theta <- 11
+  low <- 0.02
+  high <- 1
+  residual_op <- 0.002
+  draws <- 4096L
+  alpha <- 0.025
+  pivot <- qchisq(alpha, draws) / draws
+  true_peak <- low + (high - low) * sin(theta * pi / 180)^2 - residual_op
+  sample_moment <- diag(pivot * c(true_peak, low, low))
+  assert_close(gaussian_angle_upper(sample_moment, draws, low, high, residual_op, alpha),
+               theta)
+  stopifnot(gaussian_angle_upper(sample_moment, draws, low, high, residual_op, alpha,
+                                  bound = "singular-value") > theta)
+  small_moment <- diag(c(0.001, 0, 0))
+  stopifnot(gaussian_angle_upper(small_moment, 2L, low, high, residual_op, alpha) < 90)
+})
+
+test("omitting the training nullspace requires a retained target plane", function() {
+  basis <- diag(3)
+  reference <- basis[, 1L, drop = FALSE]
+  outside <- basis[, 3L, drop = FALSE]
+  sigma <- diag(c(0.02, 0.02, 1))
+  retained_complement <- basis[, 2L, drop = FALSE]
+  full_complement <- basis[, 2:3, drop = FALSE]
+  moment <- function(c) crossprod(c, sigma %*% c)
+  within <- basis[, 2L, drop = FALSE]
+  stopifnot(max(principal_angles(reference, outside)) == 90,
+            max(principal_angles(reference, within)) == 90)
+  stopifnot(gaussian_angle_upper(moment(retained_complement), 4096L, 0.02, 1, 0) < 10,
+            gaussian_angle_upper(moment(full_complement), 4096L, 0.02, 1, 0) == 90)
 })
 
 test("Gaussian angle bound rejects an indefinite sample moment", function() {
@@ -80,6 +123,36 @@ test("Gaussian held-out risk bounds use the projected chi-square pivots", functi
                      upper = numerator / qchisq(alpha / 4, 4)))
   zero <- gaussian_risk_interval(features, matrix(0, 2, 1), alpha)
   stopifnot(all(zero == 0))
+})
+
+test("Gaussian risk intervals preserve finite endpoints when raw energy overflows", function() {
+  features <- matrix(1e154, nrow = 100L, ncol = 1L)
+  fit <- matrix(1)
+  alpha <- 0.05
+  interval <- gaussian_risk_interval(features, fit, alpha)
+  expected <- c(lower = 1e308 * (100 / qchisq(alpha / 2, 100, lower.tail = FALSE)),
+                upper = 1e308 * (100 / qchisq(alpha / 2, 100)))
+  stopifnot(all(is.finite(interval)))
+  assert_close(interval / 1e308, expected / 1e308)
+})
+
+test("direct trace upper bound uses the same moment, draws, and alpha", function() {
+  features <- rbind(c(2, 0), c(0, 1), c(1, 0), c(1, 1))
+  fit <- diag(c(1, 2))
+  alpha <- 0.025
+  draws <- nrow(features)
+  sample_moment <- crossprod(features) / draws
+  expected <- sum((features %*% fit)^2) / qchisq(alpha / ncol(fit), draws)
+  assert_close(gaussian_risk_upper(sample_moment, fit, draws, alpha), expected)
+  assert_close(gaussian_risk_upper(sample_moment, matrix(0, 2, 1), draws, alpha), 0)
+})
+
+test("linear fit risk rejects invalid covariance and rescales large factors", function() {
+  result <- tryCatch(linear_fit_risk_parts(diag(2), diag(2), c(0, 0), -diag(2)),
+                     error = conditionMessage)
+  stopifnot(is.character(result), grepl("positive semidefinite", result))
+  scaled <- linear_fit_risk_parts(matrix(1e155), matrix(0), 0, matrix(1e-310))
+  assert_close(scaled, c(bias = 0, variance = 1, total = 1))
 })
 
 test("ridge bias can reverse variance dominance in a fixed nonzero signal", function() {

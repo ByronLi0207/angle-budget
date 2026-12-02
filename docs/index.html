@@ -14,41 +14,36 @@
 <body>
 <nav class="topbar" aria-label="Article">
   <div>
-    <a class="name" href="#top">angle-budget</a>
-    <a href="#method">Method</a>
-    <a href="#validation">Validation</a>
-    <a href="#reproduce">Run locally</a>
+    <a class="name" href="#top">Angle Budget</a>
+    <a href="#interactive-figure">Explore rotations</a>
+    <a href="#method">Proof</a>
   </div>
 </nav>
 <main id="top">
   <h1>Angle budgets at the interpolation peak</h1>
   <p class="byline">ByronLi0207 · Version 0.1.0 · 2 December 2026</p>
   <p id="finding">For a fixed training design, we calculate the smallest rotation of the leading test eigenspace that can double minimum-norm prediction variance. Each admissible rotation preserves the test eigenvalues and the fitted model.</p>
-  <p>The <strong>angle cap</strong> limits the largest principal angle from the strongest training directions. The blue curve gives the exact maximum at each width. The dashed isotropic reference uses a different test spectrum whenever the floor is below one.</p>
+  <p>The <strong>angle cap</strong> limits the largest principal angle from the strongest training directions. The blue curves give the exact maximum. The dashed isotropic reference has unit test eigenvalues.</p>
 
   <noscript><p>The interactive figure and generated tables require JavaScript. The method and reproduction instructions remain available below.</p></noscript>
   <p id="load-error" role="alert" hidden>Generated design data are unavailable. Run <code>make all</code> from the project root to regenerate them.</p>
-  <figure class="wide" id="interactive-figure" aria-labelledby="figure-title" hidden>
-    <h2 class="figure-title" id="figure-title"></h2>
-    <p class="figure-subtitle" id="figure-subtitle"></p>
+  <figure class="wide" id="interactive-figure" aria-label="Worst-case prediction risk under rotations" hidden>
     <div class="figure-tools">
-      <div class="range-control">
+      <div class="range-control angle-control">
         <label for="angle">Angle cap</label>
         <input id="angle" type="range" min="0" max="24" step="any" value="5">
         <output id="angle-value" for="angle" aria-live="off"></output>
       </div>
       <button type="button" id="jump" aria-describedby="threshold">Show doubling</button>
+      <div class="range-control floor-control">
+        <label for="floor">Test eigenvalue floor</label>
+        <input id="floor" type="range" min="0" max="1" step="0.001" value="0.002">
+        <output id="floor-value" for="floor" aria-live="off"></output>
+      </div>
     </div>
-    <svg id="chart" width="100%" role="img" aria-labelledby="chart-title chart-description"></svg>
-    <p class="readout" id="readout" role="status"></p>
     <details id="explorer-settings">
-      <summary>Spectrum and risk target</summary>
+      <summary>Risk target and reset</summary>
       <div class="controls">
-        <div class="range-control">
-          <label for="floor">Test eigenvalue floor</label>
-          <input id="floor" type="range" min="0" max="1" step="0.001" value="0.002">
-          <output id="floor-value" for="floor" aria-live="off"></output>
-        </div>
         <div class="target-control">
           <label for="target">Risk target</label>
           <input id="target" type="number" min="0" step="any" value="2" inputmode="decimal" aria-describedby="target-unit">
@@ -58,7 +53,21 @@
       </div>
       <p class="target-readout" id="threshold" role="status"></p>
     </details>
-    <figcaption>Each width uses the first <i>p</i> columns of one Gaussian design. Aligned, worst-case and random-rotation risks use the same test spectrum. The random median fixes both angles at the cap and samples target directions uniformly in the retained complement. The isotropic reference has unit eigenvalues. <a href="data.js">Figure data</a></figcaption>
+    <div class="figure-panels">
+      <section aria-labelledby="profile-title">
+        <h2 class="figure-title" id="profile-title">Doubling at interpolation</h2>
+        <p class="figure-subtitle">Worst risk as the angle cap changes at <i>p = n</i></p>
+        <svg id="angle-profile" width="100%" role="img" aria-labelledby="profile-svg-title profile-svg-description"></svg>
+        <p class="readout" id="profile-readout" role="status" hidden></p>
+      </section>
+      <section aria-labelledby="figure-title">
+        <h2 class="figure-title" id="figure-title"></h2>
+        <p class="figure-subtitle" id="figure-subtitle"></p>
+        <svg id="chart" width="100%" role="img" aria-labelledby="chart-title chart-description"></svg>
+        <p class="readout" id="readout" role="status"></p>
+      </section>
+    </div>
+    <figcaption>The angle curve ends at doubling or at the explorer’s limit. Each width uses the first <i>p</i> columns of one Gaussian design. Aligned, worst-case and random-rotation risks use the same test spectrum. The random median fixes both angles at the cap and samples target directions uniformly in the retained complement. The isotropic reference has unit eigenvalues. <a href="data.js">Figure data</a></figcaption>
   </figure>
   <details id="plot-data" hidden>
     <summary>View current figure values</summary>

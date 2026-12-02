@@ -16,5 +16,6 @@ all:
 test:
 	$(R) --vanilla tests/test-core.R
 	$(R) --vanilla tests/test-target.R
+	$(R) --vanilla tests/test-study.R
 	$(NODE) tests/browser-parity.cjs $(PARITY_ARGS)
 	$(NODE) tests/test-presentation.cjs

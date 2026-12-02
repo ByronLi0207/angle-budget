@@ -4,14 +4,16 @@ n=48 | widths=20 to 100 | leading test rank=2 | eigenvalue floor=0.002
 At p=n: aligned 4.21748284 | risk at 5 degrees 359.72561008 | doubling angle 0.54391002 degrees
 At p=n: isotropic 1975.99632786 | isotropic crossing 11.84460946 degrees | 5-degree multiplier 85.29391205
 At p=n: test eigenvalues 23.95400000 (x2), 0.00200000 (x46) | design condition number 618.25534929
-At p=n: 13% of 100 independent designs have a doubling angle no greater
-Exact 95% binomial interval for that share: 7.11% to 21.20%
+At p=n: 15% of 100 independent designs have a doubling angle no greater
+Exact 95% binomial interval for that share: 8.65% to 23.53%
 Maximum relative error against Gram solves: 2.66312e-11
-Maximum relative error against direct SVD trace: 1.82164e-13
+Maximum relative error against direct factor trace: 1.87429e-14
 Maximum absolute deviation of test eigenvalues: 5.68434e-14
 Maximum interpolation residual: 3.02083e-11
 360 random admissible subspaces inside exact envelopes
 All 9 Monte Carlo scenarios (50000 pairs each): maximum |error|/MCSE 2.55663
-Canonical repeated-design angles (p10, median, p90): 0.5369, 0.7620, 1.2776 degrees
+Historical pilot angles (p10, median, p90): 0.5369, 0.7620, 1.2776 degrees
+Dedicated repeated-design seeds (sizes 32, 48, 96): 20261234, 20261250, 20261298
+At p=n: 86% of 100 independent designs have worst-at-5-degree risk no greater
 256 full-budget random weak frames per width | 1134 browser fixtures
 All R validation assertions passed.

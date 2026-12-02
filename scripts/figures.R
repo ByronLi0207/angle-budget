@@ -6,6 +6,12 @@ focal <- read.csv("validation/focal.csv")
 repeated <- read.csv("validation/repeated-designs.csv")
 stopifnot(nrow(focal) == 1L)
 
+# The same calculated local curve is used in the inset and the cover.
+cap <- max(1.2, 2.2 * focal$doubling_deg)
+angles <- seq(0, cap, length.out = 241L)
+risk <- focal$aligned + (focal$risk_90 - focal$aligned) * sin(angles * pi / 180)^2
+twice <- 2 * focal$aligned
+
 x <- widths$p / widths$n
 x_ticks <- seq(.5, 2, by = .25)
 y_ticks <- 10^(-1:3)
@@ -13,8 +19,8 @@ y_labels <- c("0.1", "1", "10", "100", "1,000")
 
 begin_figure("validation/width-risk.png",
   sprintf("About %.2f° of tilt can double noise risk in this design.", focal$doubling_deg),
-  sprintf("Conditional prediction-noise risk at a 5° cap, Gaussian design with n = %d", focal$n),
-  "The vertical axis is logarithmic. At each width the test spectrum is fixed. The isotropic reference has a different spectrum.",
+  sprintf("Risk across widths at a 5° cap, with the local doubling curve at p = n = %d", focal$n),
+  "Main axis uses log risk. The inset uses linear risk. The isotropic reference has a separate test spectrum.",
   "validation/widths.csv and validation/focal.csv")
 plot.window(range(x), c(.12, 3300), log = "y")
 draw_axes(x_ticks, y_ticks, y_labels = y_labels, x_title = "Features / observations (p/n)")
@@ -31,17 +37,34 @@ text(rep(1.033, 2), focal_y[1:2], focal_labels[1:2], adj = c(0, .5),
      col = focal_colors[1:2], cex = 1.10, font = c(1, 2))
 segments(1.008, focal_y[3L] * .88, 1.056, .53, col = neutral, lwd = .85)
 text(1.065, .53, focal_labels[3L], adj = c(0, .5), col = ink, cex = 1.06)
+
+# The inset occupies the upper-right area above the width curves.
+par(fig = c(.670, .918, .585, .785), mar = rep(0, 4), new = TRUE)
+plot.new()
+inset_end <- max(.8, 1.47 * focal$doubling_deg)
+inset_limit <- focal$aligned + (focal$risk_90 - focal$aligned) * sin(inset_end * pi / 180)^2
+plot.window(c(0, inset_end), c(0, inset_limit * 1.06))
+rect(-.16 * inset_end, -.28 * inset_limit, 1.09 * inset_end, 1.19 * inset_limit,
+     col = "white", border = NA, xpd = NA)
+abline(h = c(focal$aligned, twice), col = grid_color, lty = 3)
+segments(focal$doubling_deg, 0, focal$doubling_deg, twice, col = neutral, lty = 3)
+lines(angles[angles <= inset_end], risk[angles <= inset_end], col = blue, lwd = 1.9)
+points(c(0, focal$doubling_deg), c(focal$aligned, twice), pch = 19, cex = .91,
+       col = c(ink, blue), xpd = NA)
+axis(1L, at = c(0, focal$doubling_deg, inset_end),
+     labels = sprintf(c("%.0f°", "%.3f°", "%.2f°"), c(0, focal$doubling_deg, inset_end)),
+     col = NA, cex.axis = .76, col.axis = muted, line = -.6)
+axis(2L, at = c(focal$aligned, twice), labels = sprintf("%.2f", c(focal$aligned, twice)),
+     col = NA, cex.axis = .76, col.axis = muted, las = 1, line = -.6)
+mtext("Worst risk near alignment at p = n", side = 3, line = .12, adj = 0, cex = .89,
+      font = 2, col = ink)
 invisible(dev.off())
 
 begin_figure("validation/cover.png",
   sprintf("A tilt of about %.2f° can double noise risk\nat the interpolation threshold.", focal$doubling_deg),
-  sprintf("Exact worst-case risk, one Gaussian design with p = n = %d", focal$n),
-  "The test spectrum stays fixed. Risk is conditional on the illustrated training design.",
+  sprintf("Worst conditional prediction variance from training label noise, p = n = %d", focal$n),
+  sprintf("One simulated Gaussian training design. The fixed test eigenvalue floor is %.3f.", focal$low),
   "validation/focal.csv", tall = TRUE)
-cap <- max(1.2, 2.2 * focal$doubling_deg)
-angles <- seq(0, cap, length.out = 241)
-risk <- focal$aligned + (focal$risk_90 - focal$aligned) * sin(angles * pi / 180)^2
-twice <- 2 * focal$aligned
 plot.window(c(0, cap), c(0, max(risk) * 1.06))
 draw_axes(pretty(c(0, cap), 6), pretty(c(0, max(risk)), 5),
   x_title = "Maximum principal angle (degrees)", y_title = "Prediction-noise risk")

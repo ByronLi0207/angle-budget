@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Preserve covariance rank in the factored trace and resolve extreme covariance and inverse-square scales.
+- Document the retained-space condition for angle certification and compare same-sample risk decisions at matched error budgets.
+- Give each repeated-design study a dedicated seed and quantify absolute interpolation risk and uncertainty.
+- Show the local doubling curve alongside the width sweep and make the spectrum control visible.
+
 - Validate covariance inputs and evaluate the risk trace in factored numerical scales.
 - Clarify the retained-rank default, exploratory illustration, and simulated estimate labels.
 - Add a calibrated Gaussian target screen, a near-limit counterexample, and a shrinkage bias comparison.

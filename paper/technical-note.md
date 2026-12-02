@@ -157,20 +157,29 @@ $$
  \le \lambda_{\max}(C^\top\Sigma_{\rm tar}C)-\ell+\eta.
 $$
 
-For $N$ independent centered Gaussian targets with known mean zero, let $S_C$ be the uncentered sample second moment in the fixed complement. Put $\rho=1-\sqrt{d/N}-\sqrt{2\log(2/\alpha)/N}$. If $\rho>0$, represent the projected samples by a standard Gaussian matrix times the square root of the population covariance on the complement. The Gaussian lower singular-value inequality gives $C^\top\Sigma_{\rm tar}C\preceq S_C/\rho^2$ with probability at least $1-\alpha$. This argument also applies when the population covariance is singular. [Vershynin, Corollary 5.35](https://arxiv.org/pdf/1011.3027)
+This projection identity requires $W\subset H$. For example, with $H=\operatorname{span}(e_1,e_2)$, aligned direction $e_1$ and candidate $W=\operatorname{span}(e_3)$, the angle is a right angle but $C^\top P_WC=0$ for $C=e_2$. The diagnostic makes no geometric certification over such candidates.
 
-Thus on the same event the following gives a valid risk ceiling, with the squared-sine term clipped to $[0,1]$.
+For $N$ independent Gaussian target features with known mean zero, let $S_C$ be the uncentered sample second moment in the fixed complement and write $\Sigma_C=C^\top\Sigma_{\rm tar}C$. Fix a population top unit eigenvector $u$ of $\Sigma_C$ with eigenvalue $\lambda_*$. If $\lambda_*>0$, then $N u^\top S_Cu/\lambda_*$ has a $\chi^2_N$ distribution. The population direction can be unknown because it is fixed before sampling. Since $u^\top S_Cu\le\lambda_{\max}(S_C)$ for every sample, an upper limit with coverage at least $1-\alpha$ is
+
+$$
+U_C=\frac{N\lambda_{\max}(S_C)}{q_{\chi^2_N}(\alpha)}.
+$$
+
+If $\lambda_*=0$, the inequality is automatic. This one-sided bound controls the top eigenvalue needed by the angle calculation. For comparison, the Gaussian singular-value bound controls the whole compressed matrix: use $U_C=\lambda_{\max}(S_C)/\rho^2$ when $\rho=1-\sqrt{d/N}-\sqrt{2\log(2/\alpha)/N}>0$. Write the sample matrix as a standard Gaussian matrix times the population square root and apply the lower singular-value inequality. When $\rho\le0$, this comparison uses the full right-angle limit. [Vershynin, Corollary 5.35](https://arxiv.org/pdf/1011.3027#page=21)
+
+Thus the target risk has the following upper limit on the same probability event, with the squared-sine term clipped to $[0,1]$.
 
 $$
 R(\Sigma_{\rm tar})\le R_0+
-  G\min\!\left(1,\max\!\left(0,
-  \frac{\lambda_{\max}(S_C)/\rho^2-\ell+\eta}{\delta}\right)\right)
+  G\min\!\left(1,\max\!\left(0,\frac{U_C-\ell+\eta}{\delta}\right)\right)
   +\sigma^2\eta\operatorname{tr}M.
 $$
 
-The complement, the two nominal levels and the tolerance are fixed before calibration. The screen can leave a case unresolved when the ceiling exceeds the risk limit. Bootstrap summaries of the estimated target angle measure variability and carry no role in the probability guarantee. The empirical near-threshold study uses stress covariances to check both false and conservative decisions.
+The complement, the two nominal levels and the tolerance are fixed before calibration. The screen can leave a case unresolved when the ceiling exceeds the risk limit. Bootstrap summaries of the estimated target angle measure variability and carry no role in the probability guarantee. The near-threshold study compares the two angle limits with a direct trace limit, using the same sample and error allowance for each method.
 
 For the independent holdout, let $b_j$ be columns of a fixed coefficient map and $Z_i$ the held-out Gaussian feature vectors. Each $\sum_i (Z_i^\top b_j)^2/(b_j^\top\Sigma_{\rm tar}b_j)$ has a chi-square distribution with the number of held-out draws as degrees of freedom when its denominator is positive. A zero-variance component contributes zero. Invert both tails for every column with a Bonferroni allocation, then sum the component bounds to get a confidence interval for the variance risk at unit noise variance. The component projections may be dependent. Union-bounding the calibration and holdout errors gives simultaneous validity for decisions made by the two-stage zero-signal rule.
+
+For a one-sided direct risk limit at error probability $\alpha$, use the lower $\chi^2_N$ quantile at probability $\alpha/m$ in each of the $m$ fixed coefficient-map directions and sum their upper limits. The union bound gives coverage at least $1-\alpha$ at unit noise variance. This comparison allows any Gaussian target covariance and does not require an angular or two-level model. The angular limit instead provides the geometric implication and a rotation budget.
 
 For a fixed linear estimator with coefficient map $L_\lambda$ and a nonzero signal $\beta$, add the squared target prediction bias $\| (L_\lambda X-I)\beta\|_{\Sigma_{\rm tar}}^2$ to $\sigma^2\operatorname{tr}(\Sigma_{\rm tar} L_\lambda L_\lambda^\top)$. The angular certificate above concerns the noise variance. The signal example compares fixed estimators on total excess risk and shows how shrinkage bias can change their ordering.
 

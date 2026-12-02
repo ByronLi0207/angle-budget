@@ -27,7 +27,17 @@ function crossingAngle(terms, target, cap = 90) {
   return Math.min(cap, Math.asin(Math.sqrt(requiredMass)) * 180 / Math.PI);
 }
 
-const kernel = Object.freeze({ riskTerms, rotationMass, riskAt, crossingAngle });
+function doublingProfile(terms, cap) {
+  const doubling = crossingAngle(terms, 2 * terms.aligned);
+  const endDegrees = doubling === null ? cap : Math.min(cap, doubling);
+  const values = Array.from({ length: 65 }, (_, i) => {
+    const degrees = endDegrees * (i / 64);
+    return { degrees, risk: riskAt(terms, degrees) };
+  });
+  return { doubling, endDegrees, values };
+}
+
+const kernel = Object.freeze({ riskTerms, rotationMass, riskAt, crossingAngle, doublingProfile });
 if (typeof module === 'object' && module.exports) {
   module.exports = kernel;
 } else {

@@ -36,7 +36,8 @@ design_spectrum <- function(x, noise_variance = 1, rank_tolerance = NULL) {
     n = nrow(x), p = ncol(x), rank = sum(retained), noise_variance = noise_variance,
     rank_tolerance = rank_tolerance, singular_values = singular_values,
     u = decomp$u[, retained, drop = FALSE], v = decomp$v[, retained, drop = FALSE],
-    weights = weights
+    weights = weights,
+    square_design = if (nrow(x) == ncol(x) && all(retained)) x else NULL
   )
 }
 
@@ -45,10 +46,40 @@ minimum_norm_operator <- function(design) {
   sweep(design$v, 2L, design$singular_values, `/`) %*% t(design$u)
 }
 
-prediction_noise_risk <- function(design, covariance) {
+# Near the rank boundary, use binary equilibration and pivoted LDL^T.
+# This avoids inserting division by rounded square roots into the Schur
+# complements. In particular, an exact zero pivot need not become positive.
+balanced_psd_factor <- function(block) {
+  dimension <- nrow(block)
+  scale <- 2^floor(log2(sqrt(diag(block))))
+  remaining <- (block / outer(scale, scale, pmin)) / outer(scale, scale, pmax)
+  remaining <- (remaining + t(remaining)) / 2
+  remaining_rows <- seq_len(dimension)
+  factor <- matrix(0, dimension, dimension)
+  rank <- 0L
+  for (column in seq_len(dimension)) {
+    pivot <- which.max(diag(remaining))
+    diagonal <- remaining[pivot, pivot]
+    if (diagonal <= 0) break
+    pivot_column <- remaining[, pivot]
+    multipliers <- pivot_column / diagonal
+    factor[remaining_rows, column] <- multipliers * sqrt(diagonal)
+    rank <- column
+    keep <- seq_along(remaining_rows)[-pivot]
+    if (length(keep) == 0L) break
+    remaining <- remaining[keep, keep, drop = FALSE] -
+      tcrossprod(pivot_column[keep], multipliers[keep])
+    remaining <- (remaining + t(remaining)) / 2
+    remaining_rows <- remaining_rows[keep]
+  }
+  sweep(factor[, seq_len(rank), drop = FALSE], 1L, scale, "*")
+}
+
+# Returns a p-by-r factor B with covariance approximately B B^T.
+covariance_factor <- function(covariance) {
   finite_matrix(covariance, "covariance")
-  if (!all(dim(covariance) == design$p)) {
-    stop("covariance must have one row and column per feature", call. = FALSE)
+  if (nrow(covariance) != ncol(covariance)) {
+    stop("covariance must be square", call. = FALSE)
   }
   variances <- diag(covariance)
   zero <- variances == 0
@@ -56,7 +87,7 @@ prediction_noise_risk <- function(design, covariance) {
       any(covariance[, zero, drop = FALSE] != 0)) {
     stop("covariance must be positive semidefinite", call. = FALSE)
   }
-  if (all(zero)) return(0)
+  if (all(zero)) return(matrix(0, nrow(covariance), 0L))
 
   active <- which(!zero)
   scale <- sqrt(variances[active])
@@ -75,22 +106,61 @@ prediction_noise_risk <- function(design, covariance) {
     stop("covariance must be positive semidefinite", call. = FALSE)
   }
   symmetric <- (correlation + t(correlation)) / 2
-  decomp <- eigen(symmetric, symmetric = TRUE)
-  if (min(decomp$values) < -tolerance * max(1, decomp$values[1L])) {
-    stop("covariance must be positive semidefinite", call. = FALSE)
+  diag(symmetric) <- 1
+  # A standard pivoted Cholesky factor is sufficient away from the rank
+  # boundary. Close to it, check indefiniteness and factor the original
+  # covariance in exactly rescaled binary units.
+  cholesky <- suppressWarnings(chol(symmetric, pivot = TRUE, tol = 0))
+  rank <- attr(cholesky, "rank")
+  if (rank < length(active) || any(diag(cholesky)^2 <= tolerance)) {
+    eigenvalues <- eigen(symmetric, symmetric = TRUE, only.values = TRUE)$values
+    if (min(eigenvalues) < -tolerance * max(1, eigenvalues[1L])) {
+      stop("covariance must be positive semidefinite", call. = FALSE)
+    }
+    active_factor <- balanced_psd_factor(block)
+  } else {
+    unpivoted <- t(cholesky[, order(attr(cholesky, "pivot")), drop = FALSE])
+    active_factor <- sweep(unpivoted, 1L, scale, "*")
   }
-  if (design$rank == 0L || design$noise_variance == 0) return(0)
+  factor <- matrix(0, nrow(covariance), ncol(active_factor))
+  factor[active, ] <- active_factor
+  factor
+}
 
-  # Evaluate the square-root trace in factored units. Squaring the inverse
-  # singular values before multiplying by covariance can lose a finite risk.
-  basis <- sweep(design$v[active, , drop = FALSE], 1L, scale, `*`)
-  projected <- crossprod(decomp$vectors, basis)
-  covariance_factor <- sweep(projected, 1L, sqrt(pmax(decomp$values, 0)), `*`)
-  coeff_sd <- sqrt(design$noise_variance) / design$singular_values
-  entries <- sweep(covariance_factor, 2L, coeff_sd, `*`)
-  magnitude <- max(abs(entries))
-  if (magnitude == 0) return(0)
-  risk <- if (is.finite(magnitude)) (magnitude * sqrt(sum((entries / magnitude)^2)))^2 else Inf
+scaled_sum_squares <- function(values, divisor = 1) {
+  if (length(values) == 0L) return(0)
+  magnitude <- max(abs(values))
+  if (magnitude == 0 || !is.finite(magnitude)) return(magnitude)
+  normalized <- sqrt(sum((values / magnitude)^2))
+  ((magnitude / sqrt(divisor)) * normalized)^2
+}
+
+prediction_noise_risk <- function(design, covariance) {
+  finite_matrix(covariance, "covariance")
+  if (!all(dim(covariance) == design$p)) {
+    stop("covariance must have one row and column per feature", call. = FALSE)
+  }
+  factor <- covariance_factor(covariance)
+  if (design$rank == 0L || design$noise_variance == 0 || ncol(factor) == 0L) return(0)
+
+  noise_sd <- sqrt(design$noise_variance)
+  entries <- NULL
+  if (!is.null(design$square_design)) {
+    # For an untruncated square fit, compute X^{-T} B by applying a pivoted
+    # solve to the factor itself. Forming the right singular vector projection
+    # first can amplify its rounding residue in a weak direction.
+    prescale <- min(1, noise_sd)
+    solved <- tryCatch(solve(t(design$square_design), factor * prescale, tol = 0),
+                       error = function(error) NULL)
+    if (!is.null(solved) && all(is.finite(solved))) {
+      entries <- solved * (noise_sd / prescale)
+    }
+  }
+  if (is.null(entries)) {
+    coeff_sd <- noise_sd / design$singular_values
+    entries <- sweep(crossprod(design$v, factor), 1L, coeff_sd, "*")
+  }
+  risk <- scaled_sum_squares(entries)
   if (!is.finite(risk)) stop("prediction noise risk exceeds the floating-point range", call. = FALSE)
   risk
 }
@@ -100,6 +170,11 @@ check_subspace_rank <- function(design, k) {
   if (k != floor(k) || 2 * k > design$rank) {
     stop("k must be an integer with 2 * k <= retained rank", call. = FALSE)
   }
+}
+
+scaled_total_risk <- function(components, level) {
+  if (is.null(components$subnormal_sd)) return(level * components$total)
+  scaled_sum_squares(sqrt(level) * components$subnormal_sd)
 }
 
 risk_components <- function(design, k, low, high = NULL) {
@@ -115,8 +190,21 @@ risk_components <- function(design, k, low, high = NULL) {
   strong <- sum(head(design$weights, k))
   weak <- sum(tail(design$weights, k))
   difference <- high - low
-  aligned <- low * total + difference * strong
+  strong_step <- difference * strong
   gain <- difference * (weak - strong)
+  subnormal_sd <- NULL
+  if (design$noise_variance > 0 && any(design$weights < .Machine$double.xmin)) {
+    # Rescale before squaring when unweighted inverse-square moments are
+    # below the normal range but test covariance makes the risk representable.
+    subnormal_sd <- sqrt(design$noise_variance) / design$singular_values
+    scaled_step <- sqrt(difference) * subnormal_sd
+    strong_step <- scaled_sum_squares(head(scaled_step, k))
+    gain <- scaled_sum_squares(tail(scaled_step, k)) - strong_step
+  }
+  totals <- list(total = total, subnormal_sd = subnormal_sd)
+  aligned <- scaled_total_risk(totals, low) + strong_step
+  isotropic_level <- low + difference * (k / design$p)
+  isotropic <- scaled_total_risk(totals, isotropic_level)
   if (!is.finite(aligned + gain)) {
     stop("noise risk exceeds the floating-point range at this test spectrum",
          call. = FALSE)
@@ -124,13 +212,20 @@ risk_components <- function(design, k, low, high = NULL) {
   list(
     p = design$p, k = k, low = low, high = high, total = total, strong = strong,
     weak = weak, aligned = aligned, gain = gain,
-    isotropic = (low + difference * (k / design$p)) * total
+    isotropic = isotropic, subnormal_sd = subnormal_sd
   )
 }
 
 angle_risk <- function(components, degrees) {
   scalar_in_range(degrees, "degrees", 0, 90)
-  components$aligned + components$gain * sin(degrees * pi / 180)^2
+  sine <- sin(degrees * pi / 180)
+  mass <- sine^2
+  increase <- if (mass < .Machine$double.xmin) {
+    (sqrt(components$gain) * sine)^2
+  } else {
+    components$gain * mass
+  }
+  components$aligned + increase
 }
 
 crossing_angle <- function(components, target, max_degrees = 90) {
@@ -141,8 +236,10 @@ crossing_angle <- function(components, target, max_degrees = 90) {
   at_cap <- angle_risk(components, max_degrees)
   if (target > at_cap) return(NA_real_)
   if (target == at_cap) return(max_degrees)
-  fraction <- min(1, (target - components$aligned) / components$gain)
-  min(max_degrees, asin(sqrt(fraction)) * 180 / pi)
+  gap <- target - components$aligned
+  fraction <- min(1, gap / components$gain)
+  sine <- if (fraction < .Machine$double.xmin) sqrt(gap) / sqrt(components$gain) else sqrt(fraction)
+  min(max_degrees, asin(min(1, sine)) * 180 / pi)
 }
 
 paired_rotation <- function(design, k, degrees) {

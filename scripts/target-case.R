@@ -61,11 +61,20 @@ stopifnot(is.finite(budget), is.finite(corrected_budget), corrected_budget < bud
 
 largest_angle <- function(reference, candidate) max(principal_angles(reference, candidate))
 mcse <- function(loss) sd(loss) / sqrt(length(loss))
-angle_certificate <- function(sample_covariance, draws) {
+calibration_certificates <- function(sample_covariance, draws) {
   projected <- crossprod(source_complement, sample_covariance %*% source_complement)
   # Use the average to remove roundoff antisymmetry in the compressed moment.
   projected <- (projected + t(projected)) / 2
-  gaussian_angle_upper(projected, draws, low, high, residual_limit, angle_alpha)
+  angles <- c(
+    gaussian_singular_value = gaussian_angle_upper(
+      projected, draws, low, high, residual_limit, angle_alpha, bound = "singular-value"),
+    gaussian_chi_square = gaussian_angle_upper(
+      projected, draws, low, high, residual_limit, angle_alpha)
+  )
+  risks <- vapply(angles, function(a) target_risk_upper(terms, a, residual_limit), numeric(1L))
+  risks <- c(risks, direct_bonferroni = gaussian_risk_upper(
+    sample_covariance, minimum, draws, angle_alpha))
+  list(angles = angles, risks = risks)
 }
 
 rotate <- function(basis, values, sample_size) {
@@ -116,8 +125,9 @@ summarize_target <- function(scenario, seed) {
   extra <- t(rotate(population_basis, spectrum, certificate_size - calibration_size))
   certificate_samples <- rbind(calibration, extra)
   sample_moment <- crossprod(certificate_samples) / certificate_size
-  upper_angle <- angle_certificate(sample_moment, certificate_size)
-  upper_risk <- target_risk_upper(terms, upper_angle, residual_limit)
+  certificates <- calibration_certificates(sample_moment, certificate_size)
+  upper_angle <- unname(certificates$angles["gaussian_chi_square"])
+  upper_risk <- unname(certificates$risks["gaussian_chi_square"])
   min_interval <- gaussian_risk_interval(t(target_x), minimum, holdout_alpha / 2)
   ridge_interval <- gaussian_risk_interval(t(target_x), ridge, holdout_alpha / 2)
 
@@ -147,7 +157,11 @@ summarize_target <- function(scenario, seed) {
     model_envelope_at_estimate = angle_risk(terms, estimated_angle),
     certificate_size, angle_alpha, holdout_alpha,
     gaussian_angle_upper_deg = upper_angle,
-    gaussian_envelope_upper = upper_risk, assumed_residual_op = residual_limit,
+    gaussian_envelope_upper = upper_risk,
+    singular_angle_upper_deg = unname(certificates$angles["gaussian_singular_value"]),
+    singular_envelope_upper = unname(certificates$risks["gaussian_singular_value"]),
+    direct_bonferroni_upper = unname(certificates$risks["direct_bonferroni"]),
+    assumed_residual_op = residual_limit,
     ridge_lambda = lambda, holdout_reps, minimum_exact = exact_min,
     minimum_mc = mean(loss_min), minimum_mcse = mcse(loss_min),
     minimum_holdout_lower = unname(min_interval["lower"]),
@@ -206,18 +220,22 @@ near_boundary <- function(degrees, repetitions) {
   # These Wishart draws have the same distribution as the second moments
   # calculated from independent centered Gaussian calibration features.
   moments <- rWishart(repetitions, certificate_size, covariance) / certificate_size
-  assessments <- vapply(seq_len(repetitions), function(i) {
+  assessments <- lapply(seq_len(repetitions), function(i) {
     sample_moment <- moments[, , i]
     v <- eigen(sample_moment, symmetric = TRUE)$vectors[, seq_len(k), drop = FALSE]
     estimate <- largest_angle(strong_basis, v)
-    upper <- angle_certificate(sample_moment, certificate_size)
-    c(nominal_plugin = angle_risk(terms, estimate) <= risk_cap,
-      adjusted_plugin = target_risk_upper(terms, estimate, residual_limit) <= risk_cap,
-      gaussian_certificate = target_risk_upper(terms, upper, residual_limit) <= risk_cap,
-      angle_undercoverage = upper < true_angle)
-  }, logical(4L))
-  methods <- rownames(assessments)[1:3]
-  counts <- rowSums(assessments[methods, , drop = FALSE])
+    certificates <- calibration_certificates(sample_moment, certificate_size)
+    list(angles = c(nominal_plugin = estimate, adjusted_plugin = estimate,
+                    certificates$angles, direct_bonferroni = NA_real_),
+         risks = c(nominal_plugin = angle_risk(terms, estimate),
+                   adjusted_plugin = target_risk_upper(terms, estimate, residual_limit),
+                   certificates$risks))
+  })
+  risk_uppers <- do.call(cbind, lapply(assessments, "[[", "risks"))
+  angle_uppers <- do.call(cbind, lapply(assessments, "[[", "angles"))
+  methods <- rownames(risk_uppers)
+  stopifnot(identical(methods, rownames(angle_uppers)))
+  counts <- rowSums(risk_uppers <= risk_cap)
   interval <- function(events) unname(binom.test(events, repetitions)$conf.int)
   clear_ci <- t(vapply(counts, interval, numeric(2L)))
   false_counts <- if (true_risk > risk_cap) counts else rep(NA_integer_, length(counts))
@@ -230,7 +248,8 @@ near_boundary <- function(degrees, repetitions) {
     clear_mcse = sqrt(unname(counts) / repetitions * (1 - unname(counts) / repetitions) / repetitions),
     clear_ci_lower = clear_ci[, 1L], clear_ci_upper = clear_ci[, 2L],
     false_clear_count = unname(false_counts),
-    angle_undercoverage_count = sum(assessments["angle_undercoverage", ]))
+    angle_undercoverage_count = unname(rowSums(angle_uppers < true_angle)),
+    risk_undercoverage_count = unname(rowSums(risk_uppers < true_risk)))
 }
 set.seed(20261207)
 boundary <- do.call(rbind, lapply(budget + c(-0.55, -0.05, -0.01, 0.01),
@@ -297,7 +316,9 @@ for (i in seq_len(nrow(decisions))) {
 }
 cat(sprintf("Off-axis derivative %.6f per radian; %d admissible random rotations checked.\n",
             slope, sum(local_checks$draws)))
-cat(sprintf("Near-cap reruns: %d configurations, %d draws per configuration.\n",
-            length(unique(boundary$angle_deg)), boundary$repetitions[1L]))
+cat(sprintf("Near-cap reruns: %d configurations, %d draws per configuration and the same %.3f calibration error budget.\n",
+            length(unique(boundary$angle_deg)), boundary$repetitions[1L], angle_alpha))
+print(boundary[, c("angle_deg", "true_risk", "method", "clear_count", "risk_undercoverage_count")],
+      row.names = FALSE, digits = 5)
 cat(sprintf("With a weak-direction signal, stable risks are %.3f (minimum norm) and %.3f (ridge).\n",
             stable$signal$minimum_exact, stable$signal$ridge_exact))

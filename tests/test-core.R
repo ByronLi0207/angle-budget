@@ -153,6 +153,57 @@ test("prediction noise risk is scaled before squaring or summing", function() {
   assert_close(prediction_noise_risk(mixed, diag(c(1e300, 1e-300))), 2)
 })
 
+test("rank-one covariance preserves exact cancellation in weak training modes", function() {
+  hadamard <- rbind(c(1, 1, 1, 1), c(1, -1, 1, -1),
+                    c(1, 1, -1, -1), c(1, -1, -1, 1)) / 2
+  null_in_rectangular <- design_spectrum(rbind(c(0, 0, 1), c(2, -1, 0) * 1e-8))
+  near_machine_cutoff <- design_spectrum(rbind(c(1, 1), c(6e-16, -6e-16)))
+  repeated_weak_modes <- design_spectrum(diag(c(1, rep(1e-8, 3))) %*% hadamard)
+  results <- c(
+    prediction_noise_risk(null_in_rectangular, tcrossprod(c(1, 2, 1))),
+    prediction_noise_risk(near_machine_cutoff, matrix(1, 2, 2)),
+    prediction_noise_risk(repeated_weak_modes, matrix(1, 4, 4))
+  )
+  assert_close(results, c(1, 1, 4))
+})
+
+test("an exact zero covariance pivot stays zero and a positive pivot is kept", function() {
+  factor <- rbind(c(1, 0), c(1, 0), c(0, 1), c(1, 1))
+  x <- rbind(t(factor), c(1, -1, 0, 0) * 1e-8, c(1, 0, 1, -1) * 1e-8)
+  assert_close(prediction_noise_risk(design_spectrum(x), tcrossprod(factor)), 2)
+
+  eps <- .Machine$double.eps / 2
+  covariance <- matrix(c(1, 1 - eps, 1 - eps, 1), 2)
+  design <- design_spectrum(rbind(c(1, 1), c(1e-8, -1e-8)))
+  expected <- (2 - eps) / 2 + eps / (2 * 1e-16)
+  assert_close(prediction_noise_risk(design, covariance), expected)
+})
+
+test("envelope combines covariance scale before inverse weights square to zero", function() {
+  design <- design_spectrum(diag(c(2, 1) * 1e170))
+  terms <- risk_components(design, 1, 0, 1e300)
+  expected <- c(2.5e-41, 6.25e-41, 1e-40)
+  risks <- vapply(c(0, 45, 90), function(angle) angle_risk(terms, angle), numeric(1L))
+  stopifnot(all(abs(risks / expected - 1) < 1e-12))
+  stopifnot(abs(scaled_total_risk(terms, 1e300) / 1.25e-40 - 1) < 1e-12)
+  assert_close(crossing_angle(terms, expected[2L]), 45)
+  direct <- prediction_noise_risk(design, stress_covariance(paired_rotation(design, 1, 90), 0, 1e300))
+  stopifnot(abs(direct / risks[3L] - 1) < 1e-12)
+
+  # A small but positive eigenvalue in a diagonal covariance needs to survive.
+  tiny_pd <- diag(c(1, 1e-32))
+  assert_close(prediction_noise_risk(design_spectrum(diag(c(1, 1e-16)), rank_tolerance = 0),
+                                     tiny_pd), 2)
+})
+
+test("the inverse and forward envelope retain a small representable crossing", function() {
+  terms <- list(aligned = 0, gain = 1e300)
+  degrees <- 1e-170
+  risk <- angle_risk(terms, degrees)
+  stopifnot(abs(risk / ((pi / 180)^2 * 1e-40) - 1) < 1e-12)
+  stopifnot(abs(crossing_angle(terms, risk) / degrees - 1) < 1e-12)
+})
+
 test("invalid angles, test levels, ranks, matrices, and bases are rejected", function() {
   expect_error(function() angle_risk(terms, -1), "degrees")
   expect_error(function() crossing_angle(terms, terms$aligned, max_degrees = 91), "max_degrees")
