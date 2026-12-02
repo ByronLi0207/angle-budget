@@ -27,7 +27,7 @@ all:
 	$(R) --vanilla scripts/target-power.R
 	$(R) --vanilla scripts/measured-shift.R
 	$(R) --vanilla scripts/figures.R
-	$(UV) run --locked --offline python scripts/make-cover.py
+	$(UV) run --locked python scripts/make-cover.py
 	$(MAKE) test PARITY_ARGS=--report
 
 test:

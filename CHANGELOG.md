@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Let the cover step fetch its pinned Python dependencies so `make all` works from a fresh clone.
 - Scale projected Gaussian moments and small off-axis rotations before squaring to preserve representable risk contributions.
 - Validate arbitrary-reference bounds through the public interface and test severe rectangular design conditioning.
 - Compare Gaussian calibration power across source spectra, sample sizes, and residual shapes, with a separate Gaussian residual fit.
