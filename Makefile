@@ -1,0 +1,18 @@
+R ?= Rscript
+NODE ?= node
+
+export OPENBLAS_NUM_THREADS := 1
+export VECLIB_MAXIMUM_THREADS := 1
+export OMP_NUM_THREADS := 1
+
+.PHONY: all test
+
+all:
+	$(R) --vanilla scripts/reproduce.R
+	$(R) --vanilla scripts/target-case.R
+	$(R) --vanilla scripts/figures.R
+	$(MAKE) test PARITY_ARGS=--report
+
+test:
+	$(R) --vanilla tests/test-core.R
+	$(NODE) tests/browser-parity.cjs $(PARITY_ARGS)

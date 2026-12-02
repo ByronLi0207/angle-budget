@@ -1,0 +1,135 @@
+source("R/angle-budget.R")
+
+test_count <- 0L
+test <- function(label, run) {
+  run()
+  test_count <<- test_count + 1L
+  cat("PASS ", label, "\n", sep = "")
+}
+assert_close <- function(actual, expected, tolerance = 1e-12) {
+  stopifnot(isTRUE(all.equal(actual, expected, tolerance = tolerance)))
+}
+expect_error <- function(operation, message) {
+  error <- tryCatch(operation(), error = identity)
+  stopifnot(inherits(error, "error"), grepl(message, conditionMessage(error), fixed = TRUE))
+}
+
+example <- diag(c(5, 4, 2, 1))
+design <- design_spectrum(example)
+terms <- risk_components(design, k = 2, low = 0.2)
+top <- paired_rotation(design, 2, 0)
+
+test("known diagonal design matches its analytic risk", function() {
+  assert_close(design$weights, c(1 / 25, 1 / 16, 1 / 4, 1))
+  assert_close(terms$high, 1.8)
+  assert_close(terms$aligned, 0.2 * 1.3525 + 1.6 * 0.1025)
+  assert_close(terms$gain, 1.6 * (1.25 - 0.1025))
+  assert_close(terms$isotropic, sum(design$weights))
+})
+
+test("paired rotations attain the envelope and preserve the test spectrum", function() {
+  for (degrees in c(0, 1e-8, 20, 47, 89.999999, 90)) {
+    tilted <- paired_rotation(design, 2, degrees)
+    covariance <- stress_covariance(tilted, terms$low, terms$high)
+    assert_close(principal_angles(top, tilted), rep(degrees, 2))
+    assert_close(diag(crossprod(tilted)), c(1, 1))
+    assert_close(eigen(covariance, symmetric = TRUE, only.values = TRUE)$values,
+                 c(1.8, 1.8, 0.2, 0.2))
+    assert_close(prediction_noise_risk(design, covariance), angle_risk(terms, degrees))
+  }
+})
+
+test("unequal principal angles are recovered in ascending order", function() {
+  base <- diag(4)[, 1:2]
+  rest <- diag(4)[, 3:4]
+  angles <- c(2e-9, 89.999999) * pi / 180
+  rotated <- sweep(base, 2, cos(angles), `*`) + sweep(rest, 2, sin(angles), `*`)
+  co_rotation <- matrix(c(cos(0.2), sin(0.2), -sin(0.2), cos(0.2)), 2)
+  measured <- principal_angles(base, rotated %*% co_rotation)
+  stopifnot(abs(measured[1L] - 2e-9) < 1e-14)
+  assert_close(measured, angles * 180 / pi)
+})
+
+test("inverse handles the baseline, interior, cap endpoint, and unreachable targets", function() {
+  stopifnot(crossing_angle(terms, 0) == 0,
+            crossing_angle(terms, terms$aligned, max_degrees = 0) == 0,
+            is.na(crossing_angle(terms, 2 * terms$aligned, max_degrees = 0)))
+  for (degrees in c(0.001, 0.5, 5, 24, 67)) {
+    target <- angle_risk(terms, degrees)
+    assert_close(crossing_angle(terms, target), degrees, tolerance = 1e-7)
+    stopifnot(crossing_angle(terms, target, max_degrees = degrees) == degrees)
+    stopifnot(is.na(crossing_angle(terms, target * (1 + 4 * .Machine$double.eps),
+                                  max_degrees = degrees)))
+  }
+  stopifnot(crossing_angle(terms, angle_risk(terms, 90)) == 90,
+            is.na(crossing_angle(terms, angle_risk(terms, 90) + 1)))
+})
+
+test("zero gain covers a flat test spectrum, a tied training spectrum, and zero noise", function() {
+  const_cases <- list(
+    risk_components(design, 2, 1),
+    risk_components(design_spectrum(diag(4)), 2, 0.2),
+    risk_components(design_spectrum(example, noise_variance = 0), 2, 0.2)
+  )
+  for (constant in const_cases) {
+    stopifnot(constant$gain == 0, angle_risk(constant, 90) == constant$aligned,
+              crossing_angle(constant, constant$aligned) == 0,
+              is.na(crossing_angle(constant, constant$aligned + 1)))
+  }
+})
+
+test("explicit covariance levels and noise variance retain their own scales", function() {
+  scaled_design <- design_spectrum(example, noise_variance = 3)
+  scaled <- risk_components(scaled_design, 2, low = 2, high = 4)
+  assert_close(scaled$isotropic, 9 * terms$total)
+  basis <- paired_rotation(scaled_design, 2, 20)
+  covariance <- stress_covariance(basis, low = 2, high = 4)
+  fit <- minimum_norm_operator(scaled_design)
+  assert_close(angle_risk(scaled, 20), 3 * sum(covariance * tcrossprod(fit)))
+})
+
+test("rectangular and rank-deficient designs use the retained pseudoinverse", function() {
+  # The right null vector is outside the admissible subspace family.
+  x <- cbind(example, c(0, 0, 0, 0))
+  wide <- design_spectrum(x)
+  fit <- minimum_norm_operator(wide)
+  stopifnot(wide$rank == 4L, all(fit[5L, ] == 0))
+  assert_close(x %*% fit, diag(nrow(x)))
+  assert_close(angle_risk(risk_components(wide, 2, 0.1, 2), 40),
+               prediction_noise_risk(wide, stress_covariance(paired_rotation(wide, 2, 40), 0.1, 2)))
+  tall <- rbind(example, c(0, 0, 0, 0))
+  assert_close(minimum_norm_operator(design_spectrum(tall)) %*% tall, diag(4))
+  deficient <- design_spectrum(diag(c(5, 4, 1, 0)))
+  stopifnot(deficient$rank == 3L)
+  expect_error(function() risk_components(deficient, 2, 0.2), "retained rank")
+})
+
+test("rank cutoff discards unresolved singular values", function() {
+  nearly_singular <- diag(c(5, 4, 2, 1, 1e-20))
+  implicit <- design_spectrum(nearly_singular)
+  explicit <- design_spectrum(nearly_singular, rank_tolerance = 1)
+  stopifnot(implicit$rank == 4L, explicit$rank == 3L)
+  assert_close(minimum_norm_operator(implicit), diag(c(1 / 5, 1 / 4, 1 / 2, 1, 0)))
+  zero <- design_spectrum(matrix(0, 2, 3))
+  stopifnot(zero$rank == 0L, all(minimum_norm_operator(zero) == 0),
+            prediction_noise_risk(zero, diag(3)) == 0)
+})
+
+test("invalid angles, test levels, ranks, matrices, and bases are rejected", function() {
+  expect_error(function() angle_risk(terms, -1), "degrees")
+  expect_error(function() crossing_angle(terms, terms$aligned, max_degrees = 91), "max_degrees")
+  expect_error(function() crossing_angle(terms, Inf), "target")
+  expect_error(function() risk_components(design, 2, -0.2), "low")
+  expect_error(function() risk_components(design, 2, 1.2), "unit-trace-per-feature")
+  expect_error(function() risk_components(design, 2, 1, 0.9), "high")
+  expect_error(function() paired_rotation(design, 1.5, 5), "k must be an integer")
+  expect_error(function() stress_covariance(cbind(c(1, 0), c(1, 0)), 0.1, 1),
+               "orthonormal columns")
+  expect_error(function() principal_angles(diag(2), diag(3)), "matching dimensions")
+  expect_error(function() prediction_noise_risk(design, diag(3)), "one row and column per feature")
+  expect_error(function() design_spectrum(matrix(c(1, NA), 1)), "finite real matrix")
+  expect_error(function() design_spectrum(example, noise_variance = -1), "noise_variance")
+  expect_error(function() design_spectrum(example, rank_tolerance = -1), "rank_tolerance")
+})
+
+cat(sprintf("All %d core test groups passed.\n", test_count))

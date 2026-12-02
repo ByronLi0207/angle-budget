@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="An exact finite-design risk calculation for rotations of the leading test eigenspace at the interpolation peak.">
+  <title>Angle budgets at the interpolation peak</title>
+  <link rel="stylesheet" href="article.css">
+  <link rel="stylesheet" href="demo.css">
+  <script defer src="data.js"></script>
+  <script defer src="risk.js"></script>
+  <script defer src="demo.js"></script>
+</head>
+<body>
+<nav class="topbar" aria-label="Article">
+  <div>
+    <a class="name" href="#top">angle-budget</a>
+    <a href="#method">Method</a>
+    <a href="#validation">Validation</a>
+    <a href="#reproduce">Reproduce</a>
+  </div>
+</nav>
+<main id="top">
+  <h1>Angle budgets at the interpolation peak</h1>
+  <p class="byline">ByronLi0207 · Version 0.1.0 · 2 December 2026</p>
+  <p id="finding">For a fixed training design, we calculate the smallest rotation of the leading test eigenspace that can double minimum-norm prediction variance. Each admissible rotation preserves the test eigenvalues and the fitted model.</p>
+  <p>The <strong>angle cap</strong> limits the largest principal angle from the strongest training directions. The blue curve gives the exact maximum at each width. The dashed isotropic reference uses a different test spectrum whenever the floor is below one.</p>
+
+  <noscript><p>The interactive figure and generated tables require JavaScript. The method and reproduction instructions remain available below.</p></noscript>
+  <p id="load-error" role="alert" hidden>Generated design data are unavailable. Run <code>make all</code> from the project root to regenerate them.</p>
+  <figure class="wide" id="interactive-figure" aria-labelledby="figure-title" hidden>
+    <div class="controls" role="group" aria-label="Risk settings">
+      <div class="range-control">
+        <label for="angle">Angle cap</label>
+        <input id="angle" type="range" min="0" max="24" step="any" value="5">
+        <output id="angle-value" for="angle" aria-live="off"></output>
+      </div>
+      <div class="range-control">
+        <label for="floor">Test eigenvalue floor</label>
+        <input id="floor" type="range" min="0" max="1" step="0.001" value="0.002">
+        <output id="floor-value" for="floor" aria-live="off"></output>
+      </div>
+      <div class="target-control">
+        <label for="target">Risk target</label>
+        <input id="target" type="number" min="0" step="any" value="2" inputmode="decimal" aria-describedby="target-unit">
+        <span id="target-unit">× aligned</span>
+      </div>
+      <button type="button" id="jump">Set cap to target angle</button>
+      <button type="button" id="reset">Reset</button>
+    </div>
+    <p class="target-readout" id="threshold" role="status"></p>
+    <h2 class="figure-title" id="figure-title"></h2>
+    <p class="figure-subtitle" id="figure-subtitle"></p>
+    <svg id="chart" width="100%" role="img" aria-labelledby="chart-title chart-description"></svg>
+    <p class="readout" id="readout" role="status"></p>
+    <figcaption><strong>Figure 1.</strong> Each width uses the first <i>p</i> columns of one Gaussian design. The aligned, worst-case, and random curves share the same eigenvalues at each width. The random median uses rotations to uniformly sampled directions in the retained orthogonal complement, with both principal angles set to the cap. The isotropic reference has unit eigenvalues. Source: <a href="data.js">generated design and validation data</a>.</figcaption>
+    <details id="plot-data">
+      <summary>View current figure values</summary>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Figure values">
+        <table>
+          <caption>Conditional excess risk at the current settings</caption>
+          <thead><tr><th scope="col">Features <i>p</i></th><th scope="col">Aligned</th><th scope="col">Exact worst</th><th scope="col">Random median</th><th scope="col">Isotropic</th></tr></thead>
+          <tbody id="plot-rows"></tbody>
+        </table>
+      </div>
+    </details>
+  </figure>
+
+  <section aria-labelledby="method">
+    <h2 id="method">Method</h2>
+    <p>Fix a training design <i>X</i> with <i>n</i> rows and <i>p</i> columns, and fit <i>β̂</i> = <i>X</i><sup>+</sup><i>ε</i> to independent unit-variance training noise. For a centered test feature independent of the noise, the expected squared prediction is</p>
+    <p class="equation"><i>R</i>(<i>P</i>) = tr(Σ<i>M</i>), &nbsp; <i>M</i> = <i>X</i><sup>+</sup>(<i>X</i><sup>+</sup>)<sup>T</sup>, &nbsp; Σ = ℓ<i>I</i> + (<i>h</i> − ℓ)<i>P</i>.</p>
+    <p>The rank-<i>k</i> projection <i>P</i> lies in the retained right singular space. Set <i>h</i> = [<i>p</i> − (<i>p</i> − <i>k</i>)ℓ]/<i>k</i> so tr(Σ) = <i>p</i>. The reference <i>P</i><sub>0</sub> spans the strongest <i>k</i> retained training directions. Write <i>S</i><sub>strong</sub> and <i>S</i><sub>weak</sub> for the sums of inverse squared singular values over the strongest and weakest <i>k</i> directions. When at least 2<i>k</i> directions are retained, the exact worst risk at angle cap <i>θ</i> is</p>
+    <p class="equation"><i>R</i><sub>max</sub>(<i>θ</i>) = <i>R</i><sub>0</sub> + <i>C</i> sin<sup>2</sup>(<i>θ</i>),</p>
+    <p class="equation"><i>R</i><sub>0</sub> = ℓ tr(<i>M</i>) + (<i>h</i> − ℓ)<i>S</i><sub>strong</sub>, &nbsp; <i>C</i> = (<i>h</i> − ℓ)(<i>S</i><sub>weak</sub> − <i>S</i><sub>strong</sub>).</p>
+    <p>The cross terms vanish between the reference space and its orthogonal complement in the retained space. Rotation can move at most sin<sup>2</sup>(<i>θ</i>) of each principal direction into the complement. Pairing the strongest and weakest directions and rotating all pairs by <i>θ</i> attains the upper bound. The unrotated space attains the aligned lower bound.</p>
+    <p>For target risk <i>T</i> above <i>R</i><sub>0</sub>, the inverse is arcsin√[(<i>T</i> − <i>R</i><sub>0</sub>)/<i>C</i>] when <i>C</i> &gt; 0 and <i>T</i> is at most the risk at the upper end of the angle range. A target already met by <i>R</i><sub>0</sub> takes zero rotation. When <i>C</i> = 0, the risk is constant. The repository's technical note gives the full proof and a local bound for a reference subspace that mixes training directions.</p>
+  </section>
+
+  <section aria-labelledby="validation">
+    <h2 id="validation">Validation</h2>
+    <p>Direct Gram-system solves check the risk trace for underparameterized, square, and overparameterized designs. Separate checks compare the eigenvalues after rotation, sample feasible subspaces, and simulate squared predictions using independent training noise and test features. The Monte Carlo standard error is the sample standard deviation of the squared predictions divided by the square root of the number of draws.</p>
+    <div class="table-scroll" id="checks-table" tabindex="0" role="region" aria-label="Numerical checks" hidden>
+      <table>
+        <caption>Table 1. Direct checks against the envelope</caption>
+        <thead><tr><th scope="col">Check</th><th scope="col">Observed result</th></tr></thead>
+        <tbody id="check-rows"></tbody>
+      </table>
+    </div>
+    <p id="random-study" hidden></p>
+    <h3>Doubling angles across designs</h3>
+    <p>The repeated-design study draws independent square Gaussian matrices. Percentiles describe the angles among designs that can double by 90°. The two unattainable counts use the full 90° range and the explorer's 24° cap. A flatter spectrum can raise the required angle or eliminate the crossing.</p>
+    <div id="repeated-study" hidden>
+      <label for="sample-size">Square design size</label>
+      <select id="sample-size"></select>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Repeated-design results">
+        <table>
+          <caption id="study-caption"></caption>
+          <thead><tr><th scope="col">Floor</th><th scope="col">10th</th><th scope="col">Median</th><th scope="col">90th</th><th scope="col">Beyond 24°</th><th scope="col">Beyond 90°</th></tr></thead>
+          <tbody id="study-rows"></tbody>
+        </table>
+      </div>
+      <p id="focal-study"></p>
+    </div>
+  </section>
+
+  <section aria-labelledby="limitations">
+    <h2 id="limitations">Limitations</h2>
+    <p>The envelope is conditional on the observed design and uses test directions chosen with knowledge of that design. It isolates variance under a zero-signal model. Test noise, estimator bias, arbitrary covariance spectra, and drift outside the retained singular space require additional analysis. The random complement model is one comparison distribution for directions and has no empirical calibration to the drift of a deployed system.</p>
+    <p>The headline design uses the prespecified simulation seed. Its doubling angle depends on that matrix and the selected floor. The repository also includes a synthetic target-sample example that estimates a subspace, compares fits on independent target data, and examines the effect of sampling error on the decision.</p>
+  </section>
+
+  <section aria-labelledby="reproduce">
+    <h2 id="reproduce">Reproduce</h2>
+    <p>From the project root, run the numerical checks, simulations, plots, and browser-formula checks with the repository command below. Open <code>docs/index.html</code> in a browser. All page assets are local and work from the static <code>docs/</code> directory.</p>
+    <pre><code>make all</code></pre>
+  </section>
+
+  <section aria-labelledby="references">
+    <h2 id="references">References</h2>
+    <ul class="references">
+      <li>Knyazev and Argentati develop sharp principal-angle bounds for Ritz values. The aligned case uses their extreme-invariant-subspace setting. <a href="https://doi.org/10.1137/08072574X">Rayleigh–Ritz Majorization Error Bounds with Applications to FEM</a></li>
+      <li>Mel studies how train and test eigenspace overlap changes prediction risk, including rotations at a fixed test spectrum. <a href="https://proceedings.iclr.cc/paper_files/paper/2026/hash/ea888178abdb6fc233226d12321d754f-Abstract-Conference.html">Beyond Spectra: Eigenvector Overlaps in Loss Geometry</a></li>
+      <li>Eyre and collaborators use source and target spectral structure to analyze and adapt ordinary least squares. <a href="https://proceedings.mlr.press/v235/eyre24a.html">Out of the Ordinary: Spectrally Adapting Regression for Covariate Shift</a></li>
+      <li>Mallinar and collaborators give finite-sample bounds for minimum-norm regression under covariate shift. <a href="https://arxiv.org/abs/2404.00522">Minimum-Norm Interpolation Under Covariate Shift</a></li>
+    </ul>
+  </section>
+  <footer>ByronLi0207/angle-budget · MIT license</footer>
+</main>
+</body>
+</html>

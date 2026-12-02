@@ -1,0 +1,274 @@
+'use strict';
+
+(() => {
+  const byId = id => document.getElementById(id);
+  const data = globalThis.AngleBudgetData;
+  const kernel = globalThis.AngleBudgetRisk;
+  if (!data || !kernel) {
+    byId('load-error').hidden = false;
+    return;
+  }
+
+  const { riskTerms, rotationMass, riskAt, crossingAngle } = kernel;
+  const { n, k, designs, focal } = data;
+  const focusIndex = designs.findIndex(row => row.p === n);
+  const focus = designs[focusIndex];
+  const angleInput = byId('angle');
+  const floorInput = byId('floor');
+  const targetInput = byId('target');
+  const jump = byId('jump');
+  const figure = byId('interactive-figure');
+  const svg = byId('chart');
+  const cap = Number(angleInput.max);
+  const ns = 'http://www.w3.org/2000/svg';
+  const formatters = Object.fromEntries([0, 2, 3, 4].map(digits => [digits, new Intl.NumberFormat('en-US', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  })]));
+  const fmt = (value, digits = 2) => formatters[digits].format(value);
+  const angleText = (value, digits = 2) => value === null ? '—' : fmt(value, digits) + '°';
+  const anglePhrase = value => (value === Number(value.toFixed(2)) ? '' : 'about ') + angleText(value);
+
+  // Hold the logarithmic axis fixed as the inputs move. At any fixed
+  // angle, each risk is affine in the floor, so the extremes occur at
+  // the slider endpoints and at zero or maximum tilt.
+  const plotLimits = designs.flatMap(row => [0, 1].flatMap(floor => {
+    const terms = riskTerms(row, k, floor);
+    return [terms.aligned, riskAt(terms, cap), row.total];
+  }));
+  const minExp = Math.floor(Math.log10(Math.min(...plotLimits)));
+  const maxExp = Math.ceil(Math.log10(Math.max(...plotLimits)));
+  const series = [
+    { key: 'isotropic', label: 'Isotropic', color: '#61696f', dash: '5 4' },
+    { key: 'aligned', label: 'Aligned', color: '#333333' },
+    { key: 'random', label: 'Random median', color: '#949d48', ink: '#595e29', dash: '2 3' },
+    { key: 'worst', label: 'Exact worst', color: '#006699' },
+  ];
+  let targetAngle = null;
+  let plotRows = [];
+  let plottedWidth = 0;
+
+  function addSvg(parent, tag, attributes, content) {
+    const element = document.createElementNS(ns, tag);
+    for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+    if (content !== undefined) element.textContent = content;
+    parent.append(element);
+    return element;
+  }
+
+  function buildTable(tbody, rows) {
+    const contents = document.createDocumentFragment();
+    for (const values of rows) {
+      const tr = document.createElement('tr');
+      values.forEach((value, index) => {
+        const cell = document.createElement(index === 0 ? 'th' : 'td');
+        if (index === 0) cell.scope = 'row';
+        cell.textContent = value;
+        tr.append(cell);
+      });
+      contents.append(tr);
+    }
+    tbody.replaceChildren(contents);
+  }
+
+  function draw(width) {
+    if (width <= 0 || plotRows.length === 0) return;
+    plottedWidth = width;
+    const compact = width < 535;
+    const height = compact ? 298 : 344;
+    const left = compact ? 49 : 61;
+    const top = 35;
+    const right = width - 12;
+    const bottom = height - 46;
+    const minP = designs[0].p;
+    const maxP = designs[designs.length - 1].p;
+    const x = p => left + (p - minP) * (right - left) / (maxP - minP);
+    const y = risk => bottom - (Math.log10(risk) - minExp) * (bottom - top) / (maxExp - minExp);
+    const focusX = x(n);
+    const focalPoint = plotRows[focusIndex];
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    svg.replaceChildren();
+    addSvg(svg, 'title', { id: 'chart-title' }, 'Conditional noise risk by features per observation');
+    addSvg(svg, 'desc', { id: 'chart-description' },
+      `At interpolation, exact worst risk is ${fmt(focalPoint.worst)}, aligned risk is ${fmt(focalPoint.aligned)}, median random-rotation risk is ${fmt(focalPoint.random)}, and isotropic-reference risk is ${fmt(focalPoint.isotropic)}. The vertical axis uses a logarithmic scale. An expandable table follows the chart.`);
+    for (let exp = minExp; exp <= maxExp; exp += 1) {
+      const tick = 10 ** exp;
+      const tickY = y(tick);
+      addSvg(svg, 'line', { x1: left, y1: tickY, x2: right, y2: tickY, stroke: '#e5e5e5' });
+      addSvg(svg, 'text', { x: left - 7, y: tickY + 4, 'text-anchor': 'end' },
+        tick < 1 ? String(tick) : fmt(tick, 0));
+    }
+    for (const ratio of compact ? [0.5, 1, 1.5, 2] : [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]) {
+      const tickX = x(n * ratio);
+      addSvg(svg, 'line', { x1: tickX, y1: bottom, x2: tickX, y2: bottom + 4, stroke: '#53585d' });
+      addSvg(svg, 'text', { x: tickX, y: bottom + 19, 'text-anchor': 'middle' }, String(ratio));
+    }
+    addSvg(svg, 'line', { x1: left, y1: bottom, x2: right, y2: bottom, stroke: '#53585d' });
+    addSvg(svg, 'line', { x1: focusX, y1: top, x2: focusX, y2: bottom, stroke: '#989fa5', 'stroke-dasharray': '3 4' });
+    addSvg(svg, 'text', { x: focusX, y: top - 8, 'text-anchor': 'middle' }, 'p = n');
+    addSvg(svg, 'text', { x: left, y: 12, class: 'axis-title' }, 'Excess risk (log scale)');
+    addSvg(svg, 'text', { x: (left + right) / 2, y: height - 6, 'text-anchor': 'middle', class: 'axis-title' },
+      'Features per observation (p / n)');
+
+    const labels = [];
+    for (const { key, label, color, ink, dash } of series) {
+      const points = plotRows.map(row => `${x(row.p).toFixed(2)},${y(row[key]).toFixed(2)}`).join(' ');
+      const attributes = { points, fill: 'none', stroke: color, 'stroke-width': key === 'worst' ? 2.3 : 1.6 };
+      if (dash) attributes['stroke-dasharray'] = dash;
+      addSvg(svg, 'polyline', attributes);
+      const value = focalPoint[key];
+      const previous = labels.find(item => item.value === value);
+      if (previous) {
+        previous.names.push(label);
+        previous.color = color;
+        previous.ink = ink || color;
+      } else {
+        labels.push({ value, names: [label], color, ink: ink || color, pointY: y(value) });
+      }
+    }
+
+    labels.sort((a, b) => a.pointY - b.pointY);
+    let position = top + 4;
+    for (const label of labels) {
+      label.textY = Math.max(position, label.pointY + 4);
+      position = label.textY + 19;
+    }
+    position = bottom - 3;
+    for (const label of labels.slice().reverse()) {
+      label.textY = Math.min(position, label.textY);
+      position = label.textY - 19;
+    }
+    for (const { value, names, color, ink, pointY, textY } of labels) {
+      const name = names.length === series.length ? 'All curves' :
+        names.length === 3 && !names.includes('Isotropic') ? 'Fixed spectrum' :
+        names.length > 1 ? 'Overlapping curves' : names[0];
+      const shortNames = {
+        'Fixed spectrum': 'Fixed test',
+        'Overlapping curves': 'Overlap',
+        'Random median': 'Random p50',
+      };
+      addSvg(svg, 'circle', { cx: focusX, cy: pointY, r: 3.8, fill: color, stroke: '#fff', 'stroke-width': 0.8 });
+      addSvg(svg, 'line', { x1: focusX + 4, y1: pointY, x2: focusX + 11, y2: textY - 4, stroke: color });
+      addSvg(svg, 'text', { x: focusX + 14, y: textY, class: 'direct-label', style: `fill:${ink}` },
+        `${compact ? shortNames[name] || name : name} · ${fmt(value)}`);
+    }
+  }
+
+  function updateFigureTable() {
+    if (!byId('plot-data').open) return;
+    buildTable(byId('plot-rows'), plotRows.map(row => [
+      row.p, fmt(row.aligned), fmt(row.worst), fmt(row.random), fmt(row.isotropic),
+    ]));
+  }
+
+  function render() {
+    const degrees = angleInput.valueAsNumber;
+    const floor = floorInput.valueAsNumber;
+    const multiplier = targetInput.valueAsNumber;
+    const terms = riskTerms(focus, k, floor);
+    const validTarget = Number.isFinite(multiplier) && multiplier >= 0;
+    const target = multiplier * terms.aligned;
+    targetAngle = validTarget ? crossingAngle(terms, target, cap) : null;
+    jump.disabled = targetAngle === null;
+    byId('angle-value').value = angleText(degrees);
+    byId('floor-value').value = fmt(floor, 3);
+    angleInput.setAttribute('aria-valuetext', fmt(degrees, 4) + ' degrees');
+    floorInput.setAttribute('aria-valuetext', fmt(floor, 3));
+    targetInput.setAttribute('aria-invalid', String(!validTarget));
+    if (!validTarget) {
+      byId('threshold').textContent = 'Enter a finite, nonnegative risk multiplier.';
+    } else if (targetAngle !== null) {
+      byId('threshold').textContent = `The smallest angle to reach the target risk of ${fmt(target)} is ${anglePhrase(targetAngle)}.`;
+    } else {
+      const fullRangeAngle = crossingAngle(terms, target);
+      byId('threshold').textContent = fullRangeAngle === null ?
+        'The target risk is unreachable even in the full 90° range.' :
+        `The target needs ${anglePhrase(fullRangeAngle)}, beyond the explorer’s ${cap}° cap.`;
+    }
+
+    const mass = rotationMass(degrees);
+    plotRows = designs.map(row => {
+      const components = riskTerms(row, k, floor);
+      return {
+        p: row.p,
+        aligned: components.aligned,
+        worst: riskAt(components, degrees),
+        random: components.aligned + (components.high - floor) * row.random_increment_p50 * mass,
+        isotropic: row.total,
+      };
+    });
+    const worst = plotRows[focusIndex].worst;
+    byId('figure-title').textContent = `At ${anglePhrase(degrees)}, the worst risk at interpolation is ${fmt(worst)}.`;
+    byId('readout').textContent = `At p = n, the worst risk is ${fmt(worst / terms.aligned)}× the aligned risk of ${fmt(terms.aligned)}. The test eigenvalues are ${fmt(terms.high, 3)} (×${k}) and ${fmt(floor, 3)} (×${n - k}).`;
+    draw(svg.clientWidth);
+    updateFigureTable();
+  }
+
+  function renderChecks() {
+    const { checks } = data;
+    buildTable(byId('check-rows'), [
+      ['Largest relative gap vs. Gram solve', checks.maxGramRelative.toExponential(2)],
+      ['Largest absolute eigenvalue gap', checks.maxSpectrumAbsolute.toExponential(2)],
+      ['Largest absolute interpolation residual', checks.maxFitAbsolute.toExponential(2)],
+      ['Random feasible subspaces inside the envelope', `${checks.feasibleCount} / ${checks.feasibleCount}`],
+      ['Independent Monte Carlo pairs per scenario', fmt(checks.monteCarloReps, 0)],
+      ['Largest absolute Monte Carlo discrepancy in standard errors', fmt(checks.maxMonteCarloZ)],
+    ]);
+    byId('checks-table').hidden = false;
+    byId('random-study').textContent = `At p = n and the default floor, ${checks.randomDraws} random rotations at the same ${data.defaultDegrees}° angle give median risk ${fmt(focus.random_5_p50)} and 90th-percentile risk ${fmt(focus.random_5_p90)}. The exact worst-case rotation at that angle gives risk ${fmt(focus.risk_5)}.`;
+    byId('random-study').hidden = false;
+  }
+
+  function renderStudy() {
+    const size = Number(byId('sample-size').value);
+    const study = data.repeated.filter(row => row.n === size);
+    byId('study-caption').textContent = `Table 2. Doubling angles for ${study[0].designs} designs at n = p = ${size}`;
+    buildTable(byId('study-rows'), study.map(row => [
+      fmt(row.low, 3), angleText(row.p10_deg, 3), angleText(row.median_deg, 3), angleText(row.p90_deg, 3),
+      `${row.unreachable_24} / ${row.designs}`, `${row.unreachable_90} / ${row.designs}`,
+    ]));
+  }
+
+  const focalAngle = document.createElement('strong');
+  focalAngle.textContent = angleText(focal.doubling_deg);
+  byId('finding').replaceChildren(
+    `In this ${n} × ${n} Gaussian design, the smallest angle cap that allows minimum-norm prediction variance to double is about `, focalAngle,
+    ` at a test eigenvalue floor of ${fmt(data.defaultFloor, 3)}. The rotation preserves the fitted model and test eigenvalues.`,
+  );
+  const focalStudy = data.repeated.find(row => row.n === n && row.low === data.defaultFloor);
+  if (focalStudy) {
+    byId('focal-study').textContent = `At the illustrated floor, the n = ${n} designs have a median doubling angle of ${angleText(focalStudy.median_deg, 3)}. Every reachable doubling angle at this floor is at least ${angleText(focalStudy.lower_bound_deg, 3)}. In the repeated designs, ${fmt(focal.design_percentile, 0)}% double by the illustrated angle of ${angleText(focal.doubling_deg, 3)}.`;
+  }
+  for (const size of new Set(data.repeated.map(row => row.n))) {
+    const option = new Option(`n = p = ${size}`, size);
+    byId('sample-size').add(option);
+  }
+  byId('sample-size').value = String(n);
+  byId('sample-size').addEventListener('change', renderStudy);
+  renderStudy();
+  byId('repeated-study').hidden = false;
+  renderChecks();
+
+  function reset() {
+    angleInput.value = data.defaultDegrees;
+    floorInput.value = data.defaultFloor;
+    targetInput.value = '2';
+    render();
+  }
+
+  for (const input of [angleInput, floorInput, targetInput]) input.addEventListener('input', render);
+  jump.addEventListener('click', () => {
+    angleInput.value = String(targetAngle);
+    render();
+  });
+  byId('reset').addEventListener('click', reset);
+  byId('plot-data').addEventListener('toggle', updateFigureTable);
+  byId('figure-subtitle').textContent = `Conditional label-noise risk by model width, from one nested Gaussian design with ${n} training observations`;
+  figure.hidden = false;
+  reset();
+
+  const observer = new ResizeObserver(() => {
+    if (svg.clientWidth !== plottedWidth) draw(svg.clientWidth);
+  });
+  observer.observe(svg);
+})();

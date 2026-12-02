@@ -1,0 +1,149 @@
+.topbar div {
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.controls {
+  gap: 10px 24px;
+  padding-top: 13px;
+  border-top: 1px solid var(--rule);
+}
+
+.range-control, .target-control {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.range-control label, .target-control label {
+  flex-shrink: 0;
+}
+
+.range-control input {
+  width: 176px;
+  min-width: 60px;
+  max-width: 35vw;
+}
+
+.range-control output {
+  min-width: 3.6em;
+  text-align: right;
+}
+
+.target-control input {
+  width: 5em;
+}
+
+button {
+  background: #fff;
+  border: 1px solid #a5aeb6;
+  border-radius: 4px;
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  padding: 3px 10px;
+}
+
+button:hover:enabled {
+  background: #f6f8fa;
+}
+
+button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 3px;
+}
+
+.target-readout {
+  color: var(--muted);
+  font-size: 15px;
+  margin: 0 0 16px;
+}
+
+.figure-title {
+  border: 0;
+  margin: 14px 0 2px;
+  padding: 0;
+}
+
+.figure-subtitle {
+  color: #565656;
+  font-size: 15px;
+  margin-bottom: 4px;
+}
+
+#chart {
+  display: block;
+}
+
+#chart .direct-label {
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+#chart .axis-title {
+  font-weight: 600;
+}
+
+.equation {
+  overflow-wrap: anywhere;
+  padding-left: 12px;
+  border-left: 2px solid var(--rule);
+}
+
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+#plot-data {
+  color: var(--muted);
+  font-size: 14px;
+  margin-top: 12px;
+}
+
+#plot-data summary {
+  cursor: pointer;
+}
+
+#plot-data .table-scroll {
+  max-height: 25rem;
+  overflow: auto;
+}
+
+#plot-data table {
+  margin-top: 8px;
+}
+
+#study-rows td, #study-rows th {
+  min-width: 3.5em;
+  white-space: nowrap;
+}
+
+#sample-size {
+  margin: 0 0 8px 4px;
+}
+
+.references li {
+  margin-bottom: 8px;
+}
+
+@media (max-width: 480px) {
+  body { line-height: 1.5; }
+  main { padding-top: 18px; }
+  .byline { margin-bottom: 17px; }
+  .topbar div { gap: 8px 12px; }
+  .topbar .name { margin-right: 0; }
+  .topbar a { font-size: 14px; }
+  .controls { gap: 9px 12px; }
+  .range-control { width: 100%; }
+  .range-control input { max-width: unset; flex: 1; }
+  .range-control output { min-width: 3.65em; }
+  .figure-title { font-size: 20px; }
+}
