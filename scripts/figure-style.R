@@ -14,7 +14,6 @@ begin_figure <- function(path, title, subtitle, note, source) {
   par(mar = rep(0, 4), family = "sans", xaxs = "i", yaxs = "i")
   plot.new()
   plot.window(c(0, 1), c(0, 1))
-  segments(.07, .955, .93, .955, col = ink, lwd = .85)
   lines <- strsplit(title, "\n", fixed = TRUE)[[1L]]
   title_steps <- .056
   for (i in seq_along(lines)) {
@@ -23,16 +22,16 @@ begin_figure <- function(path, title, subtitle, note, source) {
   }
   text(.07, .903 - length(lines) * title_steps, subtitle, adj = c(0, 1),
        col = muted, font = 3, cex = 1.04)
-  note_lines <- strwrap(note, width = 100)
+  note_lines <- strwrap(paste("Note:", note), width = 116)
   line_step <- .031
   first_y <- .126 + (length(note_lines) - 1L) * line_step
   text(rep(.07, length(note_lines)), first_y - seq_along(note_lines) * line_step + line_step,
-       note_lines, adj = c(0, .5), cex = 1.02, col = note_color)
-  text(.07, .093, paste("Source", source, sep = "  "), adj = c(0, .5),
-       cex = 1.02, col = note_color)
+       note_lines, adj = c(0, .5), cex = .96, col = note_color)
+  text(.07, .093, paste("Source:", source), adj = c(0, .5),
+       cex = .96, col = note_color)
   text(.07, .058, credit, adj = c(0, .5), cex = .93, col = ink, font = 2)
   plot_top <- if (length(lines) > 1L) .745 else .802
-  par(fig = c(.132, .93, .253, plot_top), mar = rep(0, 4), new = TRUE,
+  par(fig = c(.132, .93, .285, plot_top), mar = rep(0, 4), new = TRUE,
       xaxs = "i", yaxs = "i", family = "sans")
   plot.new()
 }
