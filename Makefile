@@ -5,6 +5,14 @@ export OPENBLAS_NUM_THREADS := 1
 export VECLIB_MAXIMUM_THREADS := 1
 export OMP_NUM_THREADS := 1
 
+# Figure text and demo labels contain non-ASCII characters (degree sign,
+# middle dot). Build under a UTF-8 locale even when the calling shell uses
+# the C locale, so rebuilt outputs match the committed ones.
+UTF8_LOCALE := $(shell locale -a 2>/dev/null | grep -i -m1 -E '^en_US\.utf-?8$$' || locale -a 2>/dev/null | grep -i -m1 -E '^C\.utf-?8$$')
+ifneq ($(UTF8_LOCALE),)
+export LC_ALL := $(UTF8_LOCALE)
+endif
+
 .PHONY: all test
 
 all:

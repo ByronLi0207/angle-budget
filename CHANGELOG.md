@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Build under a UTF-8 locale so figure text and demo labels are identical when `make all` runs from a C-locale shell.
 - Preserve resolved weak covariance pivots with compensated arithmetic and avoid subnormal scaling loss.
 - Compute direct Gaussian risk bounds on the feature projections and compare a weighted chi-square bound.
 - Add an arbitrary-reference bounds interface and a measured-covariate shift study using Wine Quality data.
