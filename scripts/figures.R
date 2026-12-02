@@ -1,52 +1,10 @@
-# Render publication-style figures using only the runtime's graphics packages.
-ink <- "#2a2a2a"
-muted <- "#565656"
-note_color <- "#666666"
-grid_color <- "#dedede"
-blue <- "#006699"
-neutral <- "#666666"
-credit <- "ByronLi0207/angle-budget"
+# Draw the validation and portfolio figures from the generated tables.
+source("scripts/figure-style.R")
 
 widths <- read.csv("validation/widths.csv")
 focal <- read.csv("validation/focal.csv")
 repeated <- read.csv("validation/repeated-designs.csv")
 stopifnot(nrow(focal) == 1L)
-
-begin_figure <- function(path, title, subtitle, note, source, tall = FALSE) {
-  height <- if (tall) 1200L else 870L
-  width <- if (tall) 1600L else 1440L
-  png(path, width = width, height = height, res = 144, bg = "white", pointsize = 12)
-  par(mar = rep(0, 4), family = "sans", xaxs = "i", yaxs = "i")
-  plot.new()
-  plot.window(c(0, 1), c(0, 1))
-  segments(.07, .955, .93, .955, col = ink, lwd = .85)
-  segments(.07, .040, .93, .040, col = ink, lwd = .85)
-  lines <- strsplit(title, "\n", fixed = TRUE)[[1L]]
-  title_steps <- if (tall) .052 else .056
-  for (i in seq_along(lines)) {
-    text(.07, .918 - (i - 1) * title_steps, lines[i], adj = c(0, 1),
-         col = ink, font = 2, cex = if (tall) 1.9 else 1.66)
-  }
-  text(.07, .903 - length(lines) * title_steps, subtitle, adj = c(0, 1),
-       col = muted, font = 3, cex = if (tall) 1.12 else 1.04)
-  text(.07, .132, note, adj = c(0, .5), cex = .72, col = note_color)
-  text(.07, .104, paste("Source", source, sep = "  "), adj = c(0, .5),
-       cex = .72, col = note_color)
-  text(.07, .064, credit, adj = c(0, .5), cex = .72, col = ink, font = 2)
-  plot_top <- if (length(lines) > 1L) .745 else .802
-  par(fig = c(.132, .93, .234, plot_top), mar = rep(0, 4), new = TRUE,
-      xaxs = "i", yaxs = "i", family = "sans")
-  plot.new()
-}
-
-draw_axes <- function(x_ticks, y_ticks, x_labels = x_ticks, y_labels = y_ticks,
-                      x_title, y_title = NULL) {
-  abline(h = y_ticks, col = grid_color, lty = 3)
-  axis(1, x_ticks, x_labels, col = NA, col.axis = muted, cex.axis = .88, line = -.5)
-  axis(2, y_ticks, y_labels, col = NA, col.axis = muted, las = 1, cex.axis = .88, line = -.6)
-  mtext(x_title, side = 1, line = 1.30, col = ink, cex = .87)
-  if (!is.null(y_title)) mtext(y_title, side = 2, line = 2.78, col = ink, cex = .84)
-}
 
 x <- widths$p / widths$n
 x_ticks <- seq(.5, 2, by = .25)
@@ -70,15 +28,15 @@ focal_labels <- c("Isotropic reference", sprintf("Worst at 5° · %.2f", focal$r
 focal_colors <- c(neutral, blue, ink)
 points(rep(1, length(focal_y)), focal_y, pch = 19, col = focal_colors, cex = 1.1)
 text(rep(1.033, 2), focal_y[1:2], focal_labels[1:2], adj = c(0, .5),
-     col = focal_colors[1:2], cex = .93, font = c(1, 2))
+     col = focal_colors[1:2], cex = 1.10, font = c(1, 2))
 segments(1.008, focal_y[3L] * .88, 1.056, .53, col = neutral, lwd = .85)
-text(1.065, .53, focal_labels[3L], adj = c(0, .5), col = ink, cex = .93)
+text(1.065, .53, focal_labels[3L], adj = c(0, .5), col = ink, cex = 1.06)
 invisible(dev.off())
 
 begin_figure("validation/cover.png",
   sprintf("A tilt of about %.2f° can double noise risk\nat the interpolation threshold.", focal$doubling_deg),
   sprintf("Exact worst-case risk, one Gaussian design with p = n = %d", focal$n),
-  "The high-variance test subspace rotates with its spectrum fixed. The curve is conditional on this design.",
+  "The test spectrum stays fixed. Risk is conditional on the illustrated training design.",
   "validation/focal.csv", tall = TRUE)
 cap <- max(1.2, 2.2 * focal$doubling_deg)
 angles <- seq(0, cap, length.out = 241)
@@ -93,9 +51,11 @@ segments(focal$doubling_deg, 0, focal$doubling_deg, twice, col = neutral, lty = 
 points(c(0, focal$doubling_deg), c(focal$aligned, twice),
        col = c(ink, blue), pch = 19, cex = 1.25, xpd = NA)
 text(.03 * cap, focal$aligned * .86, sprintf("Aligned · %.2f", focal$aligned),
-     adj = c(0, 1), cex = 1, col = ink)
+     adj = c(0, 1), cex = 1.25, col = ink)
 text(focal$doubling_deg + .022 * cap, twice * .88,
-     sprintf("Double risk · %.2f", twice), adj = c(0, 1), cex = 1, font = 2, col = blue)
+     sprintf("Double risk · %.2f", twice), adj = c(0, 1), cex = 1.25, font = 2, col = blue)
+text(focal$doubling_deg + .022 * cap, .87, sprintf("%.3f°", focal$doubling_deg),
+     adj = c(0, .5), cex = 1.13, col = blue, font = 2)
 invisible(dev.off())
 
 anchor <- widths[widths$p == widths$n, ]
@@ -116,7 +76,7 @@ focal_labels <- c("Exact worst", "Random p90", "Random median")
 focal_colors <- c(blue, neutral, neutral)
 points(rep(1, length(focal_y)), focal_y, pch = 19, col = focal_colors, cex = 1)
 text(rep(1.037, length(focal_y)), focal_y, focal_labels, adj = c(0, .5),
-     col = focal_colors, cex = .95)
+     col = focal_colors, cex = 1.04)
 invisible(dev.off())
 
 focus <- repeated[repeated$n == focal$n & repeated$low %in% c(.002, .02, .1), ]

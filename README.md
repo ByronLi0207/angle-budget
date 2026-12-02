@@ -16,7 +16,7 @@ Angle Budget gives the exact worst-case prediction-noise risk for a fixed traini
 make all
 ```
 
-A sourceable base-R example:
+A sourceable base-R example
 
 ```r
 source("R/angle-budget.R")
@@ -27,11 +27,13 @@ angle_risk(terms, degrees = 5)
 crossing_angle(terms, target = 2 * terms$aligned)
 ```
 
-Functions accept angles in degrees. `crossing_angle()` returns `NA_real_` when the target is unreachable within `max_degrees`. The [core tests](tests/test-core.R) show how to construct an attaining covariance and evaluate its trace directly. Run `make test` to check the core and browser calculations using the checked-in fixtures.
+Functions accept angles in degrees. `crossing_angle()` returns `NA_real_` when the target is unreachable within `max_degrees`. The [core tests](tests/test-core.R) show how to construct an attaining covariance and evaluate its trace directly. Run `make test` to check the core, target screen and browser calculations.
 
 ## Method
 
-Fix the training design $X$ and take zero signal with independent unit-variance training noise. For centered independent test features with covariance $\Sigma$, the prediction variance is $\operatorname{tr}(\Sigma M)$, where $M=X^+(X^+)^\top$. The tested spectrum is $\Sigma=\ell I+(h-\ell)P$, where $P$ projects onto a $k$-plane in the retained training space and $2k\leq\operatorname{rank}(X)$. The reference plane spans the $k$ strongest training directions.
+Fix the training design $X$ and take zero signal with independent unit-variance training noise. Let $L=V_r\operatorname{diag}(1/s_i)U_r^\top$ be the pseudoinverse computed over the retained singular modes. For centered independent test features with covariance $\Sigma$, the prediction variance is $\operatorname{tr}(\Sigma M)$ with $M=LL^\top$. The two-level test spectrum is $\Sigma=\ell I+(h-\ell)P$, where $P$ projects onto a $k$-plane and $2k\le r$. The reference plane spans the $k$ strongest retained directions.
+
+By default `design_spectrum()` keeps $s_i>\max(n,p)\,\epsilon_{\rm mach}\,s_1$. Supply an absolute `rank_tolerance` in singular-value units to change the cutoff. Zero keeps all numerically positive modes. The operator equals the mathematical Moore–Penrose pseudoinverse when all positive modes are retained. `prediction_noise_risk()` checks the covariance for symmetry and positive semidefiniteness in correlation units, allowing floating-point error near the boundary and clipping tolerated negative eigenvalues before a square-root trace calculation.
 
 If $\theta$ caps the largest principal angle from that plane, the exact upper envelope is
 
@@ -51,13 +53,13 @@ Here $R_0=\ell\operatorname{tr}M+(h-\ell)S_{\rm strong}$. The two sums use inver
 | Conditional Monte Carlo | Nine scenarios used 50,000 independent training-noise and test-feature pairs each. The largest discrepancy was 2.56 Monte Carlo standard errors. See the [scenario table](validation/monte-carlo.csv). |
 | Browser calculation | The JavaScript implementation is checked against independently generated R fixtures. See the [parity report](validation/browser-parity.txt). |
 
-In **100** additional square designs of the same size, doubling angles had 10th, 50th and 90th percentiles of **0.54°, 0.76° and 1.28°** at the default eigenvalue floor. The focal design was at the **13th empirical percentile**. At the same **5°** cap, random rotation directions gave median risk **15.66** at interpolation, compared with the exact maximum of **359.73**. The full study varies the floor and sample size and counts unreachable doubling targets. [Repeated designs and random directions](validation/README.md)
+In **100** additional square designs of the same size, doubling angles had 10th, 50th and 90th percentiles of **0.54°, 0.76° and 1.28°** at the default eigenvalue floor. The illustration comes from the exploratory run. In the independent comparison, **13%** of designs doubled by its angle (exact 95% binomial interval **7.1%–21.2%**). At the same **5°** cap, random rotation directions gave median risk **15.66** at interpolation, compared with the exact maximum of **359.73**. The comparison across sample sizes also holds both test eigenvalues fixed to isolate the design-size effect. [Repeated designs and random directions](validation/README.md)
 
-A separate synthetic example predeclares target populations independently of the training draw. A **1.69°** nominal budget routed the shifted target to a paired holdout comparison, where minimum-norm risk was **196.64** and ridge risk was **1.32** against a cap of **19.32**. The stable target passed the angular screen. [Calibration, paired standard errors and the decision rule](validation/README.md#independent-target-domains)
+The synthetic target study adds a Gaussian calibration bound and an explicit spectral allowance to the angular screen. It reproduces a near-threshold false clearance by a nominal angle rule and tests the revised rule with independent calibration samples. For the shifted target, the held-out Monte Carlo estimates were **196.64** for minimum norm and **1.32** for ridge. The report gives their standard errors and analytic counterparts, and shows how a nonzero signal can reverse the ordering. [Target calibration, near-threshold checks and estimator comparisons](validation/README.md#independent-target-domains)
 
 ## Scope
 
-The results describe a fixed design and zero-signal variance. A nonzero signal can add bias, especially after truncation, and can change the trade-off with ridge. The attaining rotation depends on the observed design. An angular screen above budget indicates that the worst case crosses the threshold, while observed target risk also depends on the actual direction of rotation. Bootstrapped target angles summarize calibration variability in a synthetic example. An empirical safety guarantee would need an uncertainty bound for the population angle and spectrum.
+The results describe a fixed design and zero-signal variance. A nonzero signal can add bias, especially after truncation, and can change the trade-off with ridge. The attaining rotation depends on the observed design. An angular screen above budget indicates that the worst case crosses the threshold, while observed target risk also depends on the actual direction of rotation. The Gaussian target certificate needs an independently specified bound on spectral mismatch. Its coverage statements are conditional on that bound and the sampling model. Bootstrap percentiles describe calibration variability in the synthetic example. Real target-domain performance remains untested.
 
 ## Related work and citation
 

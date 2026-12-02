@@ -12,7 +12,7 @@ $$
 M=LL^\top=V\operatorname{diag}(s_i^{-2})V^\top.
 $$
 
-With all positive modes retained, $L=X^+$, so $Ly$ is the minimum-Euclidean-norm least-squares solution even when $X$ is rank deficient. A cutoff that discards positive modes gives the truncated-SVD estimator. When $X$ has full row rank and all its modes are retained, $XL=I_n$, so the solution interpolates each training response. The same variance calculation applies below interpolation, where the fit is least squares.
+With all positive modes retained, $L=X^+$, so $Ly$ is the minimum-Euclidean-norm least-squares solution even when $X$ is rank deficient. A cutoff that discards positive modes gives the truncated-SVD estimator. The implementation retains $s_i>\tau$, with $\tau=\max(n,p)\,\epsilon_{\rm mach}\,s_1$ by default. Setting the cutoff to zero retains the numerically positive singular values returned by the SVD. The diagnostic describes the fitted operator built from the retained modes. When $X$ has full row rank and all its modes are retained, $XL=I_n$, so the solution interpolates each training response. The same variance calculation applies below interpolation, where the fit is least squares.
 
 Let $y=\varepsilon$, with $\mathbb E[\varepsilon\mid X]=0$ and $\operatorname{Cov}(\varepsilon\mid X)=\sigma^2 I_n$. Let the test covariate $x$ have conditional mean zero and covariance $\Sigma$, independent of $\varepsilon$ given $X$. The risk averages over training noise and a fresh test covariate while holding $X$ fixed.
 
@@ -127,6 +127,18 @@ Each difference of Rayleigh quotients is at most $\Delta$, giving the quadratic 
 
 For $0\le\theta\le\pi/4$, the gap between the bounds is at most $2\delta_\sigma k\Delta\sin^2\theta$. Thus the right derivative of the worst risk at zero is exactly $2\delta_\sigma N$ per radian. Cross-block coupling can produce a first-order rise when the reference is estimated in a target domain. If $E=0$, the linear term vanishes. For the strongest training plane the previous theorem gives the exact quadratic-in-angle behavior and its sharp finite-angle coefficient.
 
+A finite-angle comparison follows from the projector difference itself. On each principal two-plane, $P_W-P_B$ has eigenvalues $\pm\sin\theta_i$, with zeros on the shared directions. The difference has trace zero. Centering the compression of $M$ to $H$ at the midpoint of its extreme eigenvalues gives an operator of norm $\Delta/2$. Trace duality then bounds the absolute change in projector trace by $\Delta\sum_i\sin\theta_i\le k\Delta\sin\theta$. A second comparison follows from the global Ky Fan maximum for a $k$-plane in $H$. These yield two additional upper bounds on $F_B(\theta)$.
+
+$$
+\begin{aligned}
+F_B(\theta)&\le R_B+\delta_\sigma k\Delta\sin\theta,\\
+F_B(\theta)&\le \sigma^2\ell\operatorname{tr} M+
+  \delta_\sigma\sum_{i=1}^k\lambda_i^\downarrow(M|_H).
+\end{aligned}
+$$
+
+Taking the minimum of the three upper bounds keeps the local cross-block refinement while also enforcing the global spectral ceiling. Massey, Stojanoff and Zárate's Theorem 3.3 gives Ritz-value bounds for a pair of non-invariant planes. In their equation (3.3), summing the majorization and capping the tangent gives an upper bound involving nuclear norms of the residuals of both planes projected into their joint span. This bound can use information about a specified candidate and requires the largest angle to be below a right angle. The bounds here use the reference and the ambient compression alone to certify the entire angle ball. First-order residual dependence is already present in the mixed Ritz bounds. The polar construction supplies a feasible witness and gives the exact local slope for this risk functional. [Majorization Bounds for Ritz Values of Self-Adjoint Matrices, Theorem 3.3](https://arxiv.org/pdf/1905.06998#page=5)
+
 A measured target covariance $\Sigma_{\rm tar}$ can depart from the two-level model $\Sigma_2$. At fixed $X$, the discrepancy in variance risk obeys
 
 $$
@@ -135,6 +147,32 @@ $$
 $$
 
 because $M\succeq0$ and each of its eigenvectors has a covariance residual Rayleigh quotient bounded in absolute value by the residual operator norm. If $\Sigma_2$ shares the leading eigenspace of $\Sigma_{\rm tar}$, this norm is the largest absolute discrepancy between the associated eigenvalues. An estimate of the direction or covariance residual from finite data has sampling uncertainty. A bound using estimated inputs is conditional on those inputs.
+
+## A Gaussian target screen with a spectral allowance
+
+Suppose $\Sigma_{\rm tar}=\ell I+\delta P_W+E$ with $\delta>0$, and that an operator-norm bound $\|E\|_{\rm op}\le\eta$ is specified independently of the target sample. This is a model assumption. Let $C$ be a basis of the orthogonal complement of the aligned plane in $H$, of dimension $d$. The squared sine of the largest angle equals $\lambda_{\max}(C^\top P_W C)$ from the principal residual decomposition. The spectral discrepancy gives
+
+$$
+\delta\sin^2\theta
+ \le \lambda_{\max}(C^\top\Sigma_{\rm tar}C)-\ell+\eta.
+$$
+
+For $N$ independent centered Gaussian targets with known mean zero, let $S_C$ be the uncentered sample second moment in the fixed complement. Put $\rho=1-\sqrt{d/N}-\sqrt{2\log(2/\alpha)/N}$. If $\rho>0$, represent the projected samples by a standard Gaussian matrix times the square root of the population covariance on the complement. The Gaussian lower singular-value inequality gives $C^\top\Sigma_{\rm tar}C\preceq S_C/\rho^2$ with probability at least $1-\alpha$. This argument also applies when the population covariance is singular. [Vershynin, Corollary 5.35](https://arxiv.org/pdf/1011.3027)
+
+Thus on the same event the following gives a valid risk ceiling, with the squared-sine term clipped to $[0,1]$.
+
+$$
+R(\Sigma_{\rm tar})\le R_0+
+  G\min\!\left(1,\max\!\left(0,
+  \frac{\lambda_{\max}(S_C)/\rho^2-\ell+\eta}{\delta}\right)\right)
+  +\sigma^2\eta\operatorname{tr}M.
+$$
+
+The complement, the two nominal levels and the tolerance are fixed before calibration. The screen can leave a case unresolved when the ceiling exceeds the risk limit. Bootstrap summaries of the estimated target angle measure variability and carry no role in the probability guarantee. The empirical near-threshold study uses stress covariances to check both false and conservative decisions.
+
+For the independent holdout, let $b_j$ be columns of a fixed coefficient map and $Z_i$ the held-out Gaussian feature vectors. Each $\sum_i (Z_i^\top b_j)^2/(b_j^\top\Sigma_{\rm tar}b_j)$ has a chi-square distribution with the number of held-out draws as degrees of freedom when its denominator is positive. A zero-variance component contributes zero. Invert both tails for every column with a Bonferroni allocation, then sum the component bounds to get a confidence interval for the variance risk at unit noise variance. The component projections may be dependent. Union-bounding the calibration and holdout errors gives simultaneous validity for decisions made by the two-stage zero-signal rule.
+
+For a fixed linear estimator with coefficient map $L_\lambda$ and a nonzero signal $\beta$, add the squared target prediction bias $\| (L_\lambda X-I)\beta\|_{\Sigma_{\rm tar}}^2$ to $\sigma^2\operatorname{tr}(\Sigma_{\rm tar} L_\lambda L_\lambda^\top)$. The angular certificate above concerns the noise variance. The signal example compares fixed estimators on total excess risk and shows how shrinkage bias can change their ordering.
 
 ## Scope and precedents
 

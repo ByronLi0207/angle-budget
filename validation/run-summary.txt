@@ -5,8 +5,9 @@ At p=n: aligned 4.21748284 | risk at 5 degrees 359.72561008 | doubling angle 0.5
 At p=n: isotropic 1975.99632786 | isotropic crossing 11.84460946 degrees | 5-degree multiplier 85.29391205
 At p=n: test eigenvalues 23.95400000 (x2), 0.00200000 (x46) | design condition number 618.25534929
 At p=n: 13% of 100 independent designs have a doubling angle no greater
+Exact 95% binomial interval for that share: 7.11% to 21.20%
 Maximum relative error against Gram solves: 2.66312e-11
-Maximum relative error against direct SVD trace: 2.86408e-14
+Maximum relative error against direct SVD trace: 1.82164e-13
 Maximum absolute deviation of test eigenvalues: 5.68434e-14
 Maximum interpolation residual: 3.02083e-11
 360 random admissible subspaces inside exact envelopes

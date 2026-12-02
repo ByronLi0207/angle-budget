@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Validate covariance inputs and evaluate the risk trace in factored numerical scales.
+- Clarify the retained-rank default, exploratory illustration, and simulated estimate labels.
+- Add a calibrated Gaussian target screen, a near-limit counterexample, and a shrinkage bias comparison.
+- Compare fixed and trace-normalized test spectra across design sizes and quantify direction-sampling uncertainty.
+- Simplify the visible demo controls and enlarge figure annotations.
+
 ## 0.1.0 (2026-12-02)
 
 - Derive and implement the exact conditional noise-risk envelope and inverse angle budget.

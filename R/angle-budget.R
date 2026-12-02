@@ -22,6 +22,8 @@ design_spectrum <- function(x, noise_variance = 1, rank_tolerance = NULL) {
   if (is.null(rank_tolerance)) {
     rank_tolerance <- (max(dim(x)) * .Machine$double.eps) * decomp$d[1L]
   }
+  # The cutoff is absolute in singular-value units. Zero keeps all
+  # numerically positive singular values returned by the SVD.
   scalar_in_range(rank_tolerance, "rank_tolerance", 0)
   retained <- decomp$d > rank_tolerance
   singular_values <- decomp$d[retained]
@@ -48,8 +50,49 @@ prediction_noise_risk <- function(design, covariance) {
   if (!all(dim(covariance) == design$p)) {
     stop("covariance must have one row and column per feature", call. = FALSE)
   }
-  if (design$rank == 0L) return(0)
-  sum(design$weights * colSums(design$v * (covariance %*% design$v)))
+  variances <- diag(covariance)
+  zero <- variances == 0
+  if (any(variances < 0) || any(covariance[zero, , drop = FALSE] != 0) ||
+      any(covariance[, zero, drop = FALSE] != 0)) {
+    stop("covariance must be positive semidefinite", call. = FALSE)
+  }
+  if (all(zero)) return(0)
+
+  active <- which(!zero)
+  scale <- sqrt(variances[active])
+  block <- covariance[active, active, drop = FALSE]
+  # Check symmetry and definiteness in correlation units. Dividing by the
+  # smaller standard deviation first preserves small cross-covariances.
+  correlation <- (block / outer(scale, scale, pmin)) / outer(scale, scale, pmax)
+  tolerance <- 64 * length(scale) * .Machine$double.eps
+  if (any(!is.finite(correlation))) {
+    stop("covariance must be positive semidefinite", call. = FALSE)
+  }
+  if (max(abs(correlation - t(correlation))) > tolerance) {
+    stop("covariance must be symmetric", call. = FALSE)
+  }
+  if (max(abs(correlation)) > 1 + tolerance) {
+    stop("covariance must be positive semidefinite", call. = FALSE)
+  }
+  symmetric <- (correlation + t(correlation)) / 2
+  decomp <- eigen(symmetric, symmetric = TRUE)
+  if (min(decomp$values) < -tolerance * max(1, decomp$values[1L])) {
+    stop("covariance must be positive semidefinite", call. = FALSE)
+  }
+  if (design$rank == 0L || design$noise_variance == 0) return(0)
+
+  # Evaluate the square-root trace in factored units. Squaring the inverse
+  # singular values before multiplying by covariance can lose a finite risk.
+  basis <- sweep(design$v[active, , drop = FALSE], 1L, scale, `*`)
+  projected <- crossprod(decomp$vectors, basis)
+  covariance_factor <- sweep(projected, 1L, sqrt(pmax(decomp$values, 0)), `*`)
+  coeff_sd <- sqrt(design$noise_variance) / design$singular_values
+  entries <- sweep(covariance_factor, 2L, coeff_sd, `*`)
+  magnitude <- max(abs(entries))
+  if (magnitude == 0) return(0)
+  risk <- if (is.finite(magnitude)) (magnitude * sqrt(sum((entries / magnitude)^2)))^2 else Inf
+  if (!is.finite(risk)) stop("prediction noise risk exceeds the floating-point range", call. = FALSE)
+  risk
 }
 
 check_subspace_rank <- function(design, k) {

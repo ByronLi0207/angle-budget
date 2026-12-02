@@ -110,9 +110,47 @@ test("rank cutoff discards unresolved singular values", function() {
   explicit <- design_spectrum(nearly_singular, rank_tolerance = 1)
   stopifnot(implicit$rank == 4L, explicit$rank == 3L)
   assert_close(minimum_norm_operator(implicit), diag(c(1 / 5, 1 / 4, 1 / 2, 1, 0)))
+  default_cutoff <- design_spectrum(diag(c(1, 1, 1e-20)))
+  zero_cutoff <- design_spectrum(diag(c(1, 1, 1e-20)), rank_tolerance = 0)
+  stopifnot(default_cutoff$rank == 2L, zero_cutoff$rank == 3L)
+  assert_close(prediction_noise_risk(default_cutoff, diag(3)), 2)
+  assert_close(prediction_noise_risk(zero_cutoff, diag(3)), 1e40)
   zero <- design_spectrum(matrix(0, 2, 3))
   stopifnot(zero$rank == 0L, all(minimum_norm_operator(zero) == 0),
             prediction_noise_risk(zero, diag(3)) == 0)
+})
+
+test("prediction noise risk rejects invalid covariances", function() {
+  expect_error(function() prediction_noise_risk(design, -diag(4)), "positive semidefinite")
+  asymmetric <- diag(4)
+  asymmetric[1, 2] <- 0.5
+  expect_error(function() prediction_noise_risk(design, asymmetric), "symmetric")
+  indefinite <- diag(4)
+  indefinite[1, 2] <- indefinite[2, 1] <- 1.2
+  expect_error(function() prediction_noise_risk(design, indefinite), "positive semidefinite")
+  indefinite[1, 1] <- 0
+  expect_error(function() prediction_noise_risk(design, indefinite), "positive semidefinite")
+  no_modes <- design_spectrum(matrix(0, 4, 4))
+  expect_error(function() prediction_noise_risk(no_modes, -diag(4)), "positive semidefinite")
+})
+
+test("prediction noise risk accepts singular covariances", function() {
+  rank_one <- tcrossprod(c(1, -2, 0, 3))
+  assert_close(prediction_noise_risk(design, rank_one), 1 / 25 + 4 / 16 + 9)
+  near_boundary <- matrix(1 + 2 * .Machine$double.eps, 4, 4)
+  diag(near_boundary) <- 1
+  assert_close(prediction_noise_risk(design, near_boundary), sum(design$weights))
+})
+
+test("prediction noise risk is scaled before squaring or summing", function() {
+  huge <- design_spectrum(matrix(1e154, 1, 4))
+  assert_close(prediction_noise_risk(huge, matrix(1e308, 4, 4)), 1)
+
+  tiny_weight <- design_spectrum(matrix(1e180, 1, 1))
+  stopifnot(abs(prediction_noise_risk(tiny_weight, matrix(1e308, 1, 1)) / 1e-52 - 1) < 1e-12)
+
+  mixed <- design_spectrum(diag(c(1e150, 1e-150)), rank_tolerance = 0)
+  assert_close(prediction_noise_risk(mixed, diag(c(1e300, 1e-300))), 2)
 })
 
 test("invalid angles, test levels, ranks, matrices, and bases are rejected", function() {

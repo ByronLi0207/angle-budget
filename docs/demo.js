@@ -75,6 +75,7 @@
     if (width <= 0 || plotRows.length === 0) return;
     plottedWidth = width;
     const compact = width < 535;
+    svg.classList.toggle('compact', compact);
     const height = compact ? 298 : 344;
     const left = compact ? 49 : 61;
     const top = 35;
@@ -106,7 +107,7 @@
     addSvg(svg, 'line', { x1: left, y1: bottom, x2: right, y2: bottom, stroke: '#53585d' });
     addSvg(svg, 'line', { x1: focusX, y1: top, x2: focusX, y2: bottom, stroke: '#989fa5', 'stroke-dasharray': '3 4' });
     addSvg(svg, 'text', { x: focusX, y: top - 8, 'text-anchor': 'middle' }, 'p = n');
-    addSvg(svg, 'text', { x: left, y: 12, class: 'axis-title' }, 'Excess risk (log scale)');
+    addSvg(svg, 'text', { x: left, y: 15, class: 'axis-title' }, 'Excess risk (log scale)');
     addSvg(svg, 'text', { x: (left + right) / 2, y: height - 6, 'text-anchor': 'middle', class: 'axis-title' },
       'Features per observation (p / n)');
 
@@ -166,17 +167,18 @@
     const floor = floorInput.valueAsNumber;
     const multiplier = targetInput.valueAsNumber;
     const terms = riskTerms(focus, k, floor);
-    const validTarget = Number.isFinite(multiplier) && multiplier >= 0;
     const target = multiplier * terms.aligned;
+    const validTarget = Number.isFinite(target) && multiplier >= 0;
     targetAngle = validTarget ? crossingAngle(terms, target, cap) : null;
     jump.disabled = targetAngle === null;
+    jump.textContent = multiplier === 2 ? 'Show doubling' : 'Show target angle';
     byId('angle-value').value = angleText(degrees);
     byId('floor-value').value = fmt(floor, 3);
     angleInput.setAttribute('aria-valuetext', fmt(degrees, 4) + ' degrees');
     floorInput.setAttribute('aria-valuetext', fmt(floor, 3));
     targetInput.setAttribute('aria-invalid', String(!validTarget));
     if (!validTarget) {
-      byId('threshold').textContent = 'Enter a finite, nonnegative risk multiplier.';
+      byId('threshold').textContent = 'Enter a nonnegative multiplier that gives a finite risk target.';
     } else if (targetAngle !== null) {
       byId('threshold').textContent = `The smallest angle to reach the target risk of ${fmt(target)} is ${anglePhrase(targetAngle)}.`;
     } else {
@@ -185,6 +187,8 @@
         'The target risk is unreachable even in the full 90° range.' :
         `The target needs ${anglePhrase(fullRangeAngle)}, beyond the explorer’s ${cap}° cap.`;
     }
+
+    jump.title = jump.disabled ? byId('threshold').textContent : '';
 
     const mass = rotationMass(degrees);
     plotRows = designs.map(row => {
@@ -215,7 +219,14 @@
       ['Largest absolute Monte Carlo discrepancy in standard errors', fmt(checks.maxMonteCarloZ)],
     ]);
     byId('checks-table').hidden = false;
-    byId('random-study').textContent = `At p = n and the default floor, ${checks.randomDraws} random rotations at the same ${data.defaultDegrees}° angle give median risk ${fmt(focus.random_5_p50)} and 90th-percentile risk ${fmt(focus.random_5_p90)}. The exact worst-case rotation at that angle gives risk ${fmt(focus.risk_5)}.`;
+    const randomIntervals = [
+      focus.random_5_p50_lo, focus.random_5_p50_hi,
+      focus.random_5_p90_lo, focus.random_5_p90_hi,
+    ];
+    const hasIntervals = randomIntervals.every(Number.isFinite);
+    const medianInterval = hasIntervals ? ` (95% interval ${fmt(randomIntervals[0])}–${fmt(randomIntervals[1])})` : '';
+    const p90Interval = hasIntervals ? ` (95% interval ${fmt(randomIntervals[2])}–${fmt(randomIntervals[3])})` : '';
+    byId('random-study').textContent = `At p = n and the default floor, ${checks.randomDraws} random rotations at the same ${data.defaultDegrees}° angle give median risk ${fmt(focus.random_5_p50)}${medianInterval} and 90th-percentile risk ${fmt(focus.random_5_p90)}${p90Interval}. The exact worst-case rotation at that angle gives risk ${fmt(focus.risk_5)}.`;
     byId('random-study').hidden = false;
   }
 
@@ -237,7 +248,9 @@
   );
   const focalStudy = data.repeated.find(row => row.n === n && row.low === data.defaultFloor);
   if (focalStudy) {
-    byId('focal-study').textContent = `At the illustrated floor, the n = ${n} designs have a median doubling angle of ${angleText(focalStudy.median_deg, 3)}. Every reachable doubling angle at this floor is at least ${angleText(focalStudy.lower_bound_deg, 3)}. In the repeated designs, ${fmt(focal.design_percentile, 0)}% double by the illustrated angle of ${angleText(focal.doubling_deg, 3)}.`;
+    const percentileInterval = Number.isFinite(focal.design_percentile_lo) && Number.isFinite(focal.design_percentile_hi) ?
+      ` (95% exact binomial interval ${fmt(focal.design_percentile_lo)}%–${fmt(focal.design_percentile_hi)}%)` : '';
+    byId('focal-study').textContent = `At the illustrated floor, the n = ${n} designs have a median doubling angle of ${angleText(focalStudy.median_deg, 3)}. Every reachable doubling angle at this floor is at least ${angleText(focalStudy.lower_bound_deg, 3)}. In the repeated designs, ${fmt(focal.design_percentile, 0)}%${percentileInterval} double by the illustrated angle of ${angleText(focal.doubling_deg, 3)}.`;
   }
   for (const size of new Set(data.repeated.map(row => row.n))) {
     const option = new Option(`n = p = ${size}`, size);
@@ -265,6 +278,7 @@
   byId('plot-data').addEventListener('toggle', updateFigureTable);
   byId('figure-subtitle').textContent = `Conditional label-noise risk by model width, from one nested Gaussian design with ${n} training observations`;
   figure.hidden = false;
+  byId('plot-data').hidden = false;
   reset();
 
   const observer = new ResizeObserver(() => {

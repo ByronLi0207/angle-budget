@@ -122,17 +122,28 @@ for (p in c(33L, n, 72L)) {
 paired_checks <- do.call(rbind, paired_checks)
 monte_carlo <- do.call(rbind, monte_carlo)
 
+high_levels <- function(size) (size - (size - k) * floors) / k
+
 repeated_design_angles <- function(size) {
-  replicate(repetitions, {
-    design <- design_spectrum(matrix(rnorm(size^2), size))
-    vapply(floors, function(low) {
-      terms <- risk_components(design, k, low)
+  normalized_high <- high_levels(size)
+  common_high <- high_levels(n)
+  evaluate <- function(design, high) {
+    vapply(seq_along(floors), function(i) {
+      terms <- risk_components(design, k, floors[i], high[i])
       crossing_angle(terms, 2 * terms$aligned)
     }, numeric(1L))
+  }
+  results <- replicate(repetitions, {
+    design <- design_spectrum(matrix(rnorm(size^2), size))
+    c(evaluate(design, normalized_high), evaluate(design, common_high))
   })
+  rows <- seq_along(floors)
+  list(normalized = results[rows, , drop = FALSE],
+       fixed = results[rows + length(floors), , drop = FALSE])
 }
 draws_48 <- repeated_design_angles(n)
-pilot_percentiles <- quantile(draws_48[1L, ], c(0.1, 0.5, 0.9))
+stopifnot(identical(draws_48$normalized, draws_48$fixed))
+pilot_percentiles <- quantile(draws_48$normalized[1L, ], c(0.1, 0.5, 0.9))
 stopifnot(max(abs(pilot_percentiles - c(0.5369, 0.7620, 1.2776))) < 0.00005)
 
 # Separate seeds for the two sample-size extensions and random directions.
@@ -140,12 +151,13 @@ set.seed(seed + 32L)
 draws_32 <- repeated_design_angles(32L)
 set.seed(seed + 96L)
 draws_96 <- repeated_design_angles(96L)
-summarize_repeated <- function(size, angles) {
+
+summarize_repeated <- function(size, angles, high) {
   do.call(rbind, lapply(seq_along(floors), function(i) {
     low <- floors[i]
     available <- angles[i, !is.na(angles[i, ])]
     quantiles <- if (length(available)) quantile(available, c(0.1, 0.5, 0.9)) else rep(NA_real_, 3L)
-    difference <- (size - (size - k) * low) / k - low
+    difference <- high[i] - low
     lower_bound <- if (difference > 0 && low <= difference) {
       asin(sqrt(low / difference)) * 180 / pi
     } else {
@@ -153,24 +165,43 @@ summarize_repeated <- function(size, angles) {
     }
     stopifnot(all(available >= lower_bound - 1e-10))
     data.frame(
-      n = size, low, designs = repetitions, reachable_90 = length(available),
-      unreachable_90 = repetitions - length(available),
+      n = size, low, high = high[i], designs = repetitions,
+      reachable_90 = length(available), unreachable_90 = repetitions - length(available),
       unreachable_24 = sum(is.na(angles[i, ]) | angles[i, ] > demo_cap),
       p10_deg = quantiles[1L], median_deg = quantiles[2L], p90_deg = quantiles[3L],
       lower_bound_deg = lower_bound, row.names = NULL
     )
   }))
 }
-repeated <- rbind(summarize_repeated(32L, draws_32), summarize_repeated(n, draws_48),
-                  summarize_repeated(96L, draws_96))
+repeated <- rbind(
+  summarize_repeated(32L, draws_32$normalized, high_levels(32L)),
+  summarize_repeated(n, draws_48$normalized, high_levels(n)),
+  summarize_repeated(96L, draws_96$normalized, high_levels(96L))
+)
+fixed <- rbind(
+  summarize_repeated(32L, draws_32$fixed, high_levels(n)),
+  summarize_repeated(n, draws_48$fixed, high_levels(n)),
+  summarize_repeated(96L, draws_96$fixed, high_levels(n))
+)
+stopifnot(all(vapply(split(fixed$high, fixed$low), function(h) length(unique(h)) == 1L, logical(1L))))
 record_repeated_draws <- function(size, angles) {
   do.call(rbind, lapply(seq_along(floors), function(i) {
     data.frame(n = size, low = floors[i], draw = seq_len(repetitions),
-               doubling_deg = angles[i, ])
+               doubling_deg = angles$normalized[i, ], fixed_spectrum_deg = angles$fixed[i, ])
   }))
 }
 repeated_draws <- rbind(record_repeated_draws(32L, draws_32), record_repeated_draws(n, draws_48),
                         record_repeated_draws(96L, draws_96))
+
+# Invert the count below a population quantile using order statistics.
+# For continuous draws, the count has a binomial distribution.
+direction_interval <- function(draws, prob, alpha = 0.05) {
+  size <- length(draws)
+  ranks <- qbinom(c(alpha / 2, 1 - alpha / 2), size, prob) + c(0, 1)
+  sorted <- c(-Inf, sort(draws), Inf)
+  stopifnot(diff(pbinom(ranks - 1L, size, prob)) >= 1 - alpha - 1e-12)
+  sorted[ranks + 1L]
+}
 
 # Rotate each strong direction through the full angle toward a frame from a
 # Gaussian QR draw in the retained orthogonal complement. The complement's
@@ -188,14 +219,19 @@ width_table <- do.call(rbind, lapply(reference_designs, function(design) {
   stopifnot(all(random_increments >= -1e-12),
             all(random_increments <= terms$weak - terms$strong + 1e-12))
   increments <- unname(quantile(random_increments, c(0.5, 0.9)))
-  random_risks <- terms$aligned +
-    (terms$high - terms$low) * sin(default_degrees * pi / 180)^2 * increments
+  rescale <- (terms$high - terms$low) * sin(default_degrees * pi / 180)^2
+  random_risks <- terms$aligned + rescale * increments
+  median_interval <- terms$aligned + rescale * direction_interval(random_increments, 0.5)
+  p90_interval <- terms$aligned + rescale * direction_interval(random_increments, 0.9)
   data.frame(
     p = design$p, n, total = terms$total, strong = terms$strong, weak = terms$weak,
     condition = max(design$singular_values) / min(design$singular_values),
     aligned = terms$aligned, risk_5 = angle_risk(terms, default_degrees),
     isotropic = terms$isotropic, random_5_p50 = random_risks[1L],
-    random_5_p90 = random_risks[2L], random_increment_p50 = increments[1L],
+    random_5_p90 = random_risks[2L],
+    random_5_p50_lo = median_interval[1L], random_5_p50_hi = median_interval[2L],
+    random_5_p90_lo = p90_interval[1L], random_5_p90_hi = p90_interval[2L],
+    random_increment_p50 = increments[1L],
     random_increment_p90 = increments[2L]
   )
 }))
@@ -208,6 +244,8 @@ stopifnot(
   abs(angle_risk(reference, doubling) - 2 * reference$aligned) < 1e-10,
   abs(angle_risk(reference, isotropic_crossing) - reference$isotropic) < 1e-10
 )
+focal_count <- sum(draws_48$normalized[1L, ] <= doubling, na.rm = TRUE)
+focal_interval <- binom.test(focal_count, repetitions)$conf.int
 focal <- data.frame(
   n, p = n, k, low = default_floor, high = reference$high, aligned = reference$aligned,
   risk_1 = angle_risk(reference, 1), risk_5 = angle_risk(reference, default_degrees),
@@ -215,7 +253,8 @@ focal <- data.frame(
   doubling_deg = doubling, isotropic_deg = isotropic_crossing,
   multiplier_5 = angle_risk(reference, default_degrees) / reference$aligned,
   condition = max(at_square$singular_values) / min(at_square$singular_values),
-  design_percentile = 100 * mean(draws_48[1L, ] <= doubling, na.rm = TRUE)
+  design_percentile = 100 * focal_count / repetitions,
+  design_percentile_lo = 100 * focal_interval[1L], design_percentile_hi = 100 * focal_interval[2L]
 )
 
 fixture_settings <- expand.grid(
@@ -244,6 +283,7 @@ write_result <- function(table, name) {
 write_result(width_table, "widths.csv")
 write_result(focal, "focal.csv")
 write_result(repeated, "repeated-designs.csv")
+write_result(fixed, "repeated-fixed-spectrum.csv")
 write_result(repeated_draws, "repeated-design-draws.csv")
 write_result(paired_checks, "paired-checks.csv")
 write_result(monte_carlo, "monte-carlo.csv")
@@ -295,6 +335,8 @@ report <- capture.output({
               focal$high, k, focal$low, n - k, focal$condition))
   cat(sprintf("At p=n: %.0f%% of %d independent designs have a doubling angle no greater\n",
               focal$design_percentile, repetitions))
+  cat(sprintf("Exact 95%% binomial interval for that share: %.2f%% to %.2f%%\n",
+              focal$design_percentile_lo, focal$design_percentile_hi))
   cat(sprintf("Maximum relative error against Gram solves: %.6g\n", checks[["maxGramRelative"]]))
   cat(sprintf("Maximum relative error against direct SVD trace: %.6g\n", checks[["maxSvdRelative"]]))
   cat(sprintf("Maximum absolute deviation of test eigenvalues: %.6g\n", checks[["maxSpectrumAbsolute"]]))

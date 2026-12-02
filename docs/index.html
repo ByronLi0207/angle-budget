@@ -17,7 +17,7 @@
     <a class="name" href="#top">angle-budget</a>
     <a href="#method">Method</a>
     <a href="#validation">Validation</a>
-    <a href="#reproduce">Reproduce</a>
+    <a href="#reproduce">Run locally</a>
   </div>
 </nav>
 <main id="top">
@@ -29,47 +29,54 @@
   <noscript><p>The interactive figure and generated tables require JavaScript. The method and reproduction instructions remain available below.</p></noscript>
   <p id="load-error" role="alert" hidden>Generated design data are unavailable. Run <code>make all</code> from the project root to regenerate them.</p>
   <figure class="wide" id="interactive-figure" aria-labelledby="figure-title" hidden>
-    <div class="controls" role="group" aria-label="Risk settings">
+    <h2 class="figure-title" id="figure-title"></h2>
+    <p class="figure-subtitle" id="figure-subtitle"></p>
+    <div class="figure-tools">
       <div class="range-control">
         <label for="angle">Angle cap</label>
         <input id="angle" type="range" min="0" max="24" step="any" value="5">
         <output id="angle-value" for="angle" aria-live="off"></output>
       </div>
-      <div class="range-control">
-        <label for="floor">Test eigenvalue floor</label>
-        <input id="floor" type="range" min="0" max="1" step="0.001" value="0.002">
-        <output id="floor-value" for="floor" aria-live="off"></output>
-      </div>
-      <div class="target-control">
-        <label for="target">Risk target</label>
-        <input id="target" type="number" min="0" step="any" value="2" inputmode="decimal" aria-describedby="target-unit">
-        <span id="target-unit">× aligned</span>
-      </div>
-      <button type="button" id="jump">Set cap to target angle</button>
-      <button type="button" id="reset">Reset</button>
+      <button type="button" id="jump" aria-describedby="threshold">Show doubling</button>
     </div>
-    <p class="target-readout" id="threshold" role="status"></p>
-    <h2 class="figure-title" id="figure-title"></h2>
-    <p class="figure-subtitle" id="figure-subtitle"></p>
     <svg id="chart" width="100%" role="img" aria-labelledby="chart-title chart-description"></svg>
     <p class="readout" id="readout" role="status"></p>
-    <figcaption><strong>Figure 1.</strong> Each width uses the first <i>p</i> columns of one Gaussian design. The aligned, worst-case, and random curves share the same eigenvalues at each width. The random median uses rotations to uniformly sampled directions in the retained orthogonal complement, with both principal angles set to the cap. The isotropic reference has unit eigenvalues. Source: <a href="data.js">generated design and validation data</a>.</figcaption>
-    <details id="plot-data">
-      <summary>View current figure values</summary>
-      <div class="table-scroll" tabindex="0" role="region" aria-label="Figure values">
-        <table>
-          <caption>Conditional excess risk at the current settings</caption>
-          <thead><tr><th scope="col">Features <i>p</i></th><th scope="col">Aligned</th><th scope="col">Exact worst</th><th scope="col">Random median</th><th scope="col">Isotropic</th></tr></thead>
-          <tbody id="plot-rows"></tbody>
-        </table>
+    <details id="explorer-settings">
+      <summary>Spectrum and risk target</summary>
+      <div class="controls">
+        <div class="range-control">
+          <label for="floor">Test eigenvalue floor</label>
+          <input id="floor" type="range" min="0" max="1" step="0.001" value="0.002">
+          <output id="floor-value" for="floor" aria-live="off"></output>
+        </div>
+        <div class="target-control">
+          <label for="target">Risk target</label>
+          <input id="target" type="number" min="0" step="any" value="2" inputmode="decimal" aria-describedby="target-unit">
+          <span id="target-unit">× aligned</span>
+        </div>
+        <button type="button" id="reset">Reset settings</button>
       </div>
+      <p class="target-readout" id="threshold" role="status"></p>
     </details>
+    <figcaption>Each width uses the first <i>p</i> columns of one Gaussian design. Aligned, worst-case and random-rotation risks use the same test spectrum. The random median fixes both angles at the cap and samples target directions uniformly in the retained complement. The isotropic reference has unit eigenvalues. <a href="data.js">Figure data</a></figcaption>
   </figure>
+  <details id="plot-data" hidden>
+    <summary>View current figure values</summary>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Figure values">
+      <table>
+        <caption>Conditional excess risk at the current settings</caption>
+        <thead><tr><th scope="col">Features <i>p</i></th><th scope="col">Aligned</th><th scope="col">Exact worst</th><th scope="col">Random median</th><th scope="col">Isotropic</th></tr></thead>
+        <tbody id="plot-rows"></tbody>
+      </table>
+    </div>
+  </details>
 
   <section aria-labelledby="method">
     <h2 id="method">Method</h2>
-    <p>Fix a training design <i>X</i> with <i>n</i> rows and <i>p</i> columns, and fit <i>β̂</i> = <i>X</i><sup>+</sup><i>ε</i> to independent unit-variance training noise. For a centered test feature independent of the noise, the expected squared prediction is</p>
-    <p class="equation"><i>R</i>(<i>P</i>) = tr(Σ<i>M</i>), &nbsp; <i>M</i> = <i>X</i><sup>+</sup>(<i>X</i><sup>+</sup>)<sup>T</sup>, &nbsp; Σ = ℓ<i>I</i> + (<i>h</i> − ℓ)<i>P</i>.</p>
+    <p>For an <i>n</i> by <i>p</i> training design <i>X</i>, the retained pseudoinverse <i>L</i> is formed from the singular values <i>s</i><sub><i>i</i></sub> above the cutoff <i>τ</i> and their corresponding singular vectors.</p>
+    <p class="equation"><i>L</i> = <i>V</i><sub><i>r</i></sub> diag(1/<i>s</i><sub><i>i</i></sub>) <i>U</i><sub><i>r</i></sub><sup>T</sup>, &nbsp; <i>τ</i> = max(<i>n</i>, <i>p</i>) ε<sub>mach</sub> <i>s</i><sub>1</sub> by default.</p>
+    <p>Here ε<sub>mach</sub> is machine precision, the gap from one to its next representable value. The value <i>s</i><sub>1</sub> is the largest singular value. When all positive modes are retained, <i>L</i> equals the Moore–Penrose inverse. Fit <i>β̂</i> = <i>Lε</i> to independent, centered, unit-variance training noise. For a centered test feature independent of that noise, the expected squared prediction is</p>
+    <p class="equation"><i>R</i>(<i>P</i>) = tr(Σ<i>M</i>), &nbsp; <i>M</i> = <i>LL</i><sup>T</sup>, &nbsp; Σ = ℓ<i>I</i> + (<i>h</i> − ℓ)<i>P</i>.</p>
     <p>The rank-<i>k</i> projection <i>P</i> lies in the retained right singular space. Set <i>h</i> = [<i>p</i> − (<i>p</i> − <i>k</i>)ℓ]/<i>k</i> so tr(Σ) = <i>p</i>. The reference <i>P</i><sub>0</sub> spans the strongest <i>k</i> retained training directions. Write <i>S</i><sub>strong</sub> and <i>S</i><sub>weak</sub> for the sums of inverse squared singular values over the strongest and weakest <i>k</i> directions. When at least 2<i>k</i> directions are retained, the exact worst risk at angle cap <i>θ</i> is</p>
     <p class="equation"><i>R</i><sub>max</sub>(<i>θ</i>) = <i>R</i><sub>0</sub> + <i>C</i> sin<sup>2</sup>(<i>θ</i>),</p>
     <p class="equation"><i>R</i><sub>0</sub> = ℓ tr(<i>M</i>) + (<i>h</i> − ℓ)<i>S</i><sub>strong</sub>, &nbsp; <i>C</i> = (<i>h</i> − ℓ)(<i>S</i><sub>weak</sub> − <i>S</i><sub>strong</sub>).</p>
@@ -107,11 +114,11 @@
   <section aria-labelledby="limitations">
     <h2 id="limitations">Limitations</h2>
     <p>The envelope is conditional on the observed design and uses test directions chosen with knowledge of that design. It isolates variance under a zero-signal model. Test noise, estimator bias, arbitrary covariance spectra, and drift outside the retained singular space require additional analysis. The random complement model is one comparison distribution for directions and has no empirical calibration to the drift of a deployed system.</p>
-    <p>The headline design uses the prespecified simulation seed. Its doubling angle depends on that matrix and the selected floor. The repository also includes a synthetic target-sample example that estimates a subspace, compares fits on independent target data, and examines the effect of sampling error on the decision.</p>
+    <p>The headline design comes from an exploratory run. Its seed was then held fixed for the expanded repeated-design study. Its doubling angle depends on that matrix and the selected spectrum. The repository also includes a synthetic target-sample example that estimates a subspace, compares fits on independent target data, and examines the effect of sampling error on the decision.</p>
   </section>
 
   <section aria-labelledby="reproduce">
-    <h2 id="reproduce">Reproduce</h2>
+    <h2 id="reproduce">Run locally</h2>
     <p>From the project root, run the numerical checks, simulations, plots, and browser-formula checks with the repository command below. Open <code>docs/index.html</code> in a browser. All page assets are local and work from the static <code>docs/</code> directory.</p>
     <pre><code>make all</code></pre>
   </section>

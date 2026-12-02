@@ -1,6 +1,7 @@
 # Generate independent target-domain examples and validate the local bound.
 # Run from the repository root: Rscript --vanilla scripts/target-case.R
 source("R/angle-budget.R")
+source("R/target-screen.R")
 RNGkind("Mersenne-Twister", "Inversion", "Rejection")
 
 degrees_to_radians <- function(degrees) degrees * pi / 180
@@ -12,16 +13,21 @@ k <- 2L
 low <- 0.02
 high <- (p - (p - k) * low) / k
 calibration_size <- 2048L
+certificate_size <- 4096L
+angle_alpha <- .025
+holdout_alpha <- .025
+residual_limit <- 0.001
 bootstrap_reps <- 250L
 holdout_reps <- 50000L
 lambda <- 0.1
+weak_signal_norm <- 40
 domain_angles <- c(stable = 0, shifted = 20)
 target_vectors <- list()
 eye <- diag(p)
 
 # Declare both population covariances before drawing the source design.
 # The low eigenvalues vary symmetrically about the nominal floor.
-spectrum <- c(rep(high, k), low + seq(-0.001, 0.001, length.out = p - k))
+spectrum <- c(rep(high, k), low + seq(-residual_limit, residual_limit, length.out = p - k))
 for (scenario in names(domain_angles)) {
   theta <- degrees_to_radians(domain_angles[[scenario]])
   rotation <- eye
@@ -37,17 +43,30 @@ x <- sweep(matrix(rnorm(n * p), n, p), 2L, c(80, 80, rep(1, p - k)), "*")
 design <- design_spectrum(x)
 stopifnot(design$rank == p)
 strong_basis <- design$v[, seq_len(k), drop = FALSE]
+source_complement <- design$v[, -seq_len(k), drop = FALSE]
 terms <- risk_components(design, k, low)
 fitter <- function(weights) sweep(design$v, 2L, weights, "*") %*% t(design$u)
 minimum <- minimum_norm_operator(design)
 ridge <- fitter(design$singular_values / (design$singular_values^2 + lambda))
 m <- tcrossprod(minimum)
 m_ridge <- tcrossprod(ridge)
+# The fixed nonzero signal depends only on the source design.
+beta <- weak_signal_norm * design$v[, p]
+bias_min <- drop(minimum %*% (x %*% beta)) - beta
+bias_ridge <- drop(ridge %*% (x %*% beta)) - beta
 risk_cap <- 2 * angle_risk(terms, 0)
 budget <- crossing_angle(terms, risk_cap)
-stopifnot(is.finite(budget))
+corrected_budget <- target_angle_budget(terms, risk_cap, residual_limit)
+stopifnot(is.finite(budget), is.finite(corrected_budget), corrected_budget < budget)
 
 largest_angle <- function(reference, candidate) max(principal_angles(reference, candidate))
+mcse <- function(loss) sd(loss) / sqrt(length(loss))
+angle_certificate <- function(sample_covariance, draws) {
+  projected <- crossprod(source_complement, sample_covariance %*% source_complement)
+  # Use the average to remove roundoff antisymmetry in the compressed moment.
+  projected <- (projected + t(projected)) / 2
+  gaussian_angle_upper(projected, draws, low, high, residual_limit, angle_alpha)
+}
 
 rotate <- function(basis, values, sample_size) {
   z <- matrix(rnorm(nrow(basis) * sample_size), nrow(basis))
@@ -62,9 +81,10 @@ summarize_target <- function(scenario, seed) {
   model_covariance <- low * eye + (high - low) * tcrossprod(top)
   epsilon <- max(abs(spectrum - c(rep(high, k), rep(low, p - k))))
   ideal <- trace_product(model_covariance, m)
-  residual_allowance <- epsilon * sum(diag(m))
+  stopifnot(epsilon <= residual_limit + 1e-15)
+  residual_allowance <- residual_limit * sum(diag(m))
   population_angle <- largest_angle(strong_basis, top)
-  adjusted_risk <- angle_risk(terms, population_angle) + residual_allowance
+  adjusted_risk <- target_risk_upper(terms, population_angle, residual_limit)
   stopifnot(abs(trace_product(covariance, m) - ideal) <= residual_allowance + 1e-12)
   stopifnot(trace_product(covariance, m) <= adjusted_risk + 1e-12)
 
@@ -86,10 +106,20 @@ summarize_target <- function(scenario, seed) {
   # Estimators share each pair to estimate the risk difference precisely.
   target_x <- rotate(population_basis, spectrum, holdout_reps)
   noise <- matrix(rnorm(n * holdout_reps), n)
-  loss_min <- colSums(target_x * (minimum %*% noise))^2
-  loss_ridge <- colSums(target_x * (ridge %*% noise))^2
+  error_min <- colSums(target_x * (minimum %*% noise))
+  error_ridge <- colSums(target_x * (ridge %*% noise))
+  loss_min <- error_min^2
+  loss_ridge <- error_ridge^2
   loss_diff <- loss_min - loss_ridge
-  mcse <- function(loss) sd(loss) / sqrt(length(loss))
+
+  # Augment calibration after preserving the initial examples' descriptive and holdout draws.
+  extra <- t(rotate(population_basis, spectrum, certificate_size - calibration_size))
+  certificate_samples <- rbind(calibration, extra)
+  sample_moment <- crossprod(certificate_samples) / certificate_size
+  upper_angle <- angle_certificate(sample_moment, certificate_size)
+  upper_risk <- target_risk_upper(terms, upper_angle, residual_limit)
+  min_interval <- gaussian_risk_interval(t(target_x), minimum, holdout_alpha / 2)
+  ridge_interval <- gaussian_risk_interval(t(target_x), ridge, holdout_alpha / 2)
 
   exact_min <- trace_product(covariance, m)
   exact_ridge <- trace_product(covariance, m_ridge)
@@ -97,12 +127,15 @@ summarize_target <- function(scenario, seed) {
               abs(mean(loss_ridge) - exact_ridge) / mcse(loss_ridge),
               abs(mean(loss_diff) - (exact_min - exact_ridge)) / mcse(loss_diff))
   stopifnot(all(errors < 4.8))
-  exceeds <- angle_quantiles[3L] > budget
-  confirm <- mean(loss_min) - 1.96 * mcse(loss_min) > risk_cap &&
-    mean(loss_ridge) + 1.96 * mcse(loss_ridge) < risk_cap &&
-    mean(loss_diff) - 1.96 * mcse(loss_diff) > 0
-  screen <- if (!exceeds) "within nominal budget" else "compare on holdout"
-  decision <- if (!exceeds) "keep minimum norm" else if (confirm) "select ridge" else "inconclusive"
+  cleared <- upper_risk <= risk_cap
+  ridge_confirmed <- min_interval["lower"] > risk_cap && ridge_interval["upper"] <= risk_cap
+  min_confirmed <- min_interval["upper"] <= risk_cap
+  screen <- if (cleared) "certified within cap" else "compare on holdout"
+  decision <- if (cleared || min_confirmed) "keep minimum norm" else if (ridge_confirmed) {
+    "select ridge"
+  } else {
+    "inconclusive"
+  }
   stats <- data.frame(
     scenario, seed, n, p, k, source_leading_sd = 80, low, high,
     target_rotation_deg = domain_angles[[scenario]],
@@ -110,11 +143,18 @@ summarize_target <- function(scenario, seed) {
     estimated_angle_deg = estimated_angle,
     bootstrap_p10_deg = angle_quantiles[1L], bootstrap_median_deg = angle_quantiles[2L],
     bootstrap_p90_deg = angle_quantiles[3L], calibration_size, bootstrap_reps,
-    nominal_cap = risk_cap, angular_budget_deg = budget,
+    nominal_cap = risk_cap, angular_budget_deg = budget, corrected_budget_deg = corrected_budget,
     model_envelope_at_estimate = angle_risk(terms, estimated_angle),
+    certificate_size, angle_alpha, holdout_alpha,
+    gaussian_angle_upper_deg = upper_angle,
+    gaussian_envelope_upper = upper_risk, assumed_residual_op = residual_limit,
     ridge_lambda = lambda, holdout_reps, minimum_exact = exact_min,
     minimum_mc = mean(loss_min), minimum_mcse = mcse(loss_min),
+    minimum_holdout_lower = unname(min_interval["lower"]),
+    minimum_holdout_upper = unname(min_interval["upper"]),
     ridge_exact = exact_ridge, ridge_mc = mean(loss_ridge), ridge_mcse = mcse(loss_ridge),
+    ridge_holdout_lower = unname(ridge_interval["lower"]),
+    ridge_holdout_upper = unname(ridge_interval["upper"]),
     paired_difference = mean(loss_diff), paired_mcse = mcse(loss_diff),
     two_level_population_residual_op = epsilon,
     model_residual_risk_allowance = residual_allowance,
@@ -123,13 +163,78 @@ summarize_target <- function(scenario, seed) {
     calibration_spectral_residual_op = max(abs(fitted_residual)),
     two_level_population_risk = ideal, screen, decision
   )
-  list(stats = stats, reference = estimated_basis,
+  fit_min <- linear_fit_risk_parts(minimum, x, beta, covariance)
+  fit_ridge <- linear_fit_risk_parts(ridge, x, beta, covariance)
+  total_min <- (error_min + drop(crossprod(bias_min, target_x)))^2
+  total_ridge <- (error_ridge + drop(crossprod(bias_ridge, target_x)))^2
+  total_difference <- total_min - total_ridge
+  exact_difference <- unname(fit_min["total"] - fit_ridge["total"])
+  stopifnot(abs(mean(total_difference) - exact_difference) < 4.8 * mcse(total_difference))
+  signal <- data.frame(scenario, signal = "weakest training direction", signal_norm = weak_signal_norm,
+    minimum_bias = unname(fit_min["bias"]), minimum_variance = unname(fit_min["variance"]),
+    minimum_exact = unname(fit_min["total"]), minimum_mc = mean(total_min),
+    minimum_mcse = mcse(total_min),
+    ridge_bias = unname(fit_ridge["bias"]), ridge_variance = unname(fit_ridge["variance"]),
+    ridge_exact = unname(fit_ridge["total"]), ridge_mc = mean(total_ridge),
+    ridge_mcse = mcse(total_ridge), paired_exact_difference = exact_difference,
+    paired_mc_difference = mean(total_difference), paired_mcse = mcse(total_difference),
+    ridge_lambda = lambda, holdout_reps)
+  list(stats = stats, signal = signal, reference = estimated_basis,
        complement = eig$vectors[, -seq_len(k), drop = FALSE])
 }
 
 stable <- summarize_target("stable", 20261204)
 shifted <- summarize_target("shifted", 20261205)
 decisions <- rbind(stable$stats, shifted$stats)
+signals <- rbind(stable$signal, shifted$signal)
+stopifnot(all(signals$minimum_bias < 1e-20),
+          all(signals$ridge_variance < signals$minimum_variance),
+          all(signals$ridge_exact > signals$minimum_exact))
+
+# Conditional stress configurations around the boundary. Their population
+# orientations are chosen using X, unlike the two independent examples.
+near_boundary <- function(degrees, repetitions) {
+  basis <- paired_rotation(design, k, degrees)
+  complementary <- qr.Q(qr(basis), complete = TRUE)[, -seq_len(k), drop = FALSE]
+  axes <- complementary %*% eigen(crossprod(complementary, m %*% complementary),
+                                   symmetric = TRUE)$vectors
+  perturbations <- rep(c(residual_limit, -residual_limit), each = (p - k) / 2)
+  covariance <- stress_covariance(basis, low, high) + sweep(axes, 2, perturbations, "*") %*% t(axes)
+  true_risk <- trace_product(covariance, m)
+  true_angle <- largest_angle(strong_basis, basis)
+
+  # These Wishart draws have the same distribution as the second moments
+  # calculated from independent centered Gaussian calibration features.
+  moments <- rWishart(repetitions, certificate_size, covariance) / certificate_size
+  assessments <- vapply(seq_len(repetitions), function(i) {
+    sample_moment <- moments[, , i]
+    v <- eigen(sample_moment, symmetric = TRUE)$vectors[, seq_len(k), drop = FALSE]
+    estimate <- largest_angle(strong_basis, v)
+    upper <- angle_certificate(sample_moment, certificate_size)
+    c(nominal_plugin = angle_risk(terms, estimate) <= risk_cap,
+      adjusted_plugin = target_risk_upper(terms, estimate, residual_limit) <= risk_cap,
+      gaussian_certificate = target_risk_upper(terms, upper, residual_limit) <= risk_cap,
+      angle_undercoverage = upper < true_angle)
+  }, logical(4L))
+  methods <- rownames(assessments)[1:3]
+  counts <- rowSums(assessments[methods, , drop = FALSE])
+  interval <- function(events) unname(binom.test(events, repetitions)$conf.int)
+  clear_ci <- t(vapply(counts, interval, numeric(2L)))
+  false_counts <- if (true_risk > risk_cap) counts else rep(NA_integer_, length(counts))
+  data.frame(angle_deg = degrees, cap = risk_cap, nominal_budget_deg = budget,
+    corrected_budget_deg = corrected_budget, true_risk,
+    nominal_population_envelope = angle_risk(terms, true_angle),
+    corrected_population_envelope = target_risk_upper(terms, true_angle, residual_limit),
+    assumed_residual_op = residual_limit, repetitions, certificate_size, angle_alpha,
+    method = methods, clear_count = unname(counts), clear_rate = unname(counts) / repetitions,
+    clear_mcse = sqrt(unname(counts) / repetitions * (1 - unname(counts) / repetitions) / repetitions),
+    clear_ci_lower = clear_ci[, 1L], clear_ci_upper = clear_ci[, 2L],
+    false_clear_count = unname(false_counts),
+    angle_undercoverage_count = sum(assessments["angle_undercoverage", ]))
+}
+set.seed(20261207)
+boundary <- do.call(rbind, lapply(budget + c(-0.55, -0.05, -0.01, 0.01),
+                                 near_boundary, repetitions = 400L))
 
 # A non-invariant reference: top eigenspace estimated on the shifted calibration set.
 set.seed(20261206)
@@ -152,9 +257,12 @@ local_checks <- lapply(c(0, 0.002, 0.02, 0.2, 2, 10, 30, 60, 90), function(degre
     sin(alpha)^2 * (sum((c %*% q) * (m %*% (c %*% q))) - sum(b * (m %*% b))))
   allowance <- delta * k * spread
   upper <- base + delta * sin(2 * alpha) * gradient_norm + allowance * sin(theta)^2
+  projector_upper <- base + allowance * sin(theta)
+  global_upper <- low * sum(diag(m)) + delta * sum(tail(design$weights, k))
+  best_upper <- min(upper, projector_upper, global_upper)
   stopifnot(abs((candidate_risk - base) - candidate_delta) < 1e-9)
   stopifnot(abs(largest_angle(b, candidate) - alpha * 180 / pi) < 2e-6)
-  stopifnot(candidate_risk <= upper + 1e-9)
+  stopifnot(candidate_risk <= best_upper + 1e-9)
   samples <- replicate(128, {
     top_rotation <- qr.Q(qr(matrix(rnorm(k^2), k, k)))
     bottom_rotation <- qr.Q(qr(matrix(rnorm((p - k) * k), p - k, k)))
@@ -162,10 +270,10 @@ local_checks <- lapply(c(0, 0.002, 0.02, 0.2, 2, 10, 30, 60, 90), function(degre
     v <- sweep(b %*% top_rotation, 2L, cos(angles), "*") +
       sweep(c %*% bottom_rotation, 2L, sin(angles), "*")
     risk <- trace_product(low * eye + delta * tcrossprod(v), m)
-    stopifnot(largest_angle(b, v) <= degrees + 2e-6, risk <= upper + 1e-9)
+    stopifnot(largest_angle(b, v) <= degrees + 2e-6, risk <= best_upper + 1e-9)
     risk
   })
-  data.frame(degrees, base, upper, candidate_risk,
+  data.frame(degrees, base, upper, projector_upper, global_upper, best_upper, candidate_risk,
     largest_sampled_risk = max(samples), draws = length(samples),
     predicted_derivative_per_radian = slope,
     candidate_secant_per_radian = if (theta > 0) candidate_delta / theta else NA_real_,
@@ -175,14 +283,21 @@ local_checks <- do.call(rbind, local_checks)
 stopifnot(abs(local_checks$candidate_secant_per_radian[2L] / slope - 1) < 0.001)
 write.csv(decisions, "validation/target-case.csv", row.names = FALSE)
 write.csv(local_checks, "validation/off-axis.csv", row.names = FALSE)
+write.csv(boundary, "validation/target-boundary.csv", row.names = FALSE)
+write.csv(signals, "validation/target-signal.csv", row.names = FALSE)
 
 for (i in seq_len(nrow(decisions))) {
   s <- decisions[i, ]
-  cat(sprintf(paste0("%s: angle %.2f deg (bootstrap p10-p90 %.2f-%.2f), budget %.2f deg; ",
-                     "cap %.3f; held-out minimum norm %.3f +/- %.3f SE, ridge %.3f +/- %.3f SE; %s\n"),
-    s$scenario, s$estimated_angle_deg, s$bootstrap_p10_deg, s$bootstrap_p90_deg,
-    s$angular_budget_deg, s$nominal_cap, s$minimum_mc, s$minimum_mcse, s$ridge_mc,
+  cat(sprintf(paste0("%s: angle %.2f deg, certified upper angle %.2f deg, corrected budget %.2f deg, ",
+                     "upper risk %.3f against cap %.3f; held-out minimum norm %.3f +/- %.3f SE, ",
+                     "ridge %.3f +/- %.3f SE; %s\n"),
+    s$scenario, s$estimated_angle_deg, s$gaussian_angle_upper_deg, s$corrected_budget_deg,
+    s$gaussian_envelope_upper, s$nominal_cap, s$minimum_mc, s$minimum_mcse, s$ridge_mc,
     s$ridge_mcse, s$decision))
 }
 cat(sprintf("Off-axis derivative %.6f per radian; %d admissible random rotations checked.\n",
             slope, sum(local_checks$draws)))
+cat(sprintf("Near-cap reruns: %d configurations, %d draws per configuration.\n",
+            length(unique(boundary$angle_deg)), boundary$repetitions[1L]))
+cat(sprintf("With a weak-direction signal, stable risks are %.3f (minimum norm) and %.3f (ridge).\n",
+            stable$signal$minimum_exact, stable$signal$ridge_exact))
