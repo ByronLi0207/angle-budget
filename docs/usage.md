@@ -8,6 +8,7 @@ Follow the [installation steps](../README.md#install) and run the commands from 
 - Keep only numeric feature columns in the training file. The holdout and any baseline must contain the same features. Feature names match after trimming spaces and ignoring case. Column order can differ.
 - Without `--baseline`, remove metadata from the holdout file. With `--baseline`, the holdout and baseline may keep extra columns. Use `--rows` and `--keys` to include selected metadata in the row report.
 - Use UTF-8 CSVs with headers and one record per line. Match each data row's field count to the header. Use commas to keep empty metadata fields in place, including at the end of a row. Resolve missing feature values. A blank data line in a one-column CSV is a missing value.
+- Use decimal points and quote numbers with thousands commas, such as `"1,024.5"`.
 
 ## Choose the direction count and noise variance
 
@@ -33,6 +34,8 @@ See README.md for how to interpret these results. Use --details for all fields.
 
 ## Read the holdout fields
 
+The default report gives the average prediction variance from training noise on the holdout rows. The second line gives a conservative bound in the same units. The angle measures the tilt between the leading training and holdout directions within the retained training space.
+
 Use `--details` for the original key-value diagnostics.
 
 ```sh
@@ -53,7 +56,7 @@ empirical_noise_risk_upper=1.19326712004
 
 ## Compare a holdout with a normal batch
 
-The example uses a synthetic normal batch.
+The example uses a synthetic normal batch. The [Bike Sharing case](case-bike-sharing.md#run-the-comparison) compares real weather batches.
 
 ```sh
 Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv --baseline examples/line-baseline.csv --limit 0.3
@@ -69,6 +72,8 @@ Row counts are 12 for training, 8 for holdout, and 8 for baseline.
 The first two paths are the training and holdout CSVs. After them, you can give the noise variance (default `1`). Omit `k` in this mode.
 
 `--limit` compares holdout risk to a limit in squared response units. An equal risk is reported as at or below the limit. If a small difference is within rounding error, the comparison reports that it cannot decide. The comparison still exits with status 0.
+
+The shorter command in the README omits `--limit` and prints the same output without the limit line.
 
 ### Set the noise variance for a comparison
 
@@ -119,6 +124,8 @@ Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/lin
 
 ## Save a row report
 
+The README command prints [command help](#get-command-help). To save the report, run the full command below.
+
 Use the bundled `examples/demand-*.csv` files for this example. They model weekly pack sales. The lag is in packs, and the planned promotion flag is 0 or 1. This example supplies a training-noise variance of 144 packs squared.
 
 ```sh
@@ -167,6 +174,8 @@ Highest RMSE is 47.5955179963 packs (Regular, 2026-11-30) across 72 matched rows
 Wrote weekly report to weekly-review.md.
 ```
 
+The shorter command in the README writes the same tables to `examples/weekly.md`.
+
 The report lists the input files, units, and list size above the tables. RMSE is in packs and average training-noise variance is in packs squared. Net error is 100 times the total signed error divided by total actuals for each week and group. With positive total actuals, positive net error means overforecasting. `NA` marks an undefined percentage.
 
 | week\_start | Group | Rows | Average training-noise variance | RMSE | Net error (%) |
@@ -194,16 +203,66 @@ Rscript --vanilla scripts/assess-shift.R --weekly-report examples/weekly-rows.cs
 
 ## Get command help
 
-- `--help` or `-h` prints usage to standard output and exits with status 0. Invalid arguments or data exit with status 1.
+Both commands print the usage below and exit with status 0. Invalid arguments or data exit with status 1.
 
 ```sh
 Rscript --vanilla scripts/assess-shift.R --help
 Rscript --vanilla scripts/assess-shift.R -h
 ```
 
+```text
+Estimate prediction variance from training noise on holdout features.
+
+Usage: Rscript --vanilla scripts/assess-shift.R TRAIN.csv HOLDOUT.csv K [NOISE_VARIANCE] [--details]
+Compare: Rscript --vanilla scripts/assess-shift.R TRAIN.csv HOLDOUT.csv [NOISE_VARIANCE] --baseline FILE [--limit VALUE] [--details | --json]
+Weekly report: Rscript --vanilla scripts/assess-shift.R --weekly-report ROWS.csv OUTCOMES.csv REPORT.md [--top N]
+Example: Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1
+
+Supply the actual numeric design matrices as UTF-8 CSVs with headers.
+Use the units, centering, scaling and encoding from training in both files,
+and include the intercept column if the model uses one.
+Use decimal points and quote numbers with thousands commas, such as "1,024.5".
+
+This calculation uses minimum-norm least squares with the default
+singular-value cutoff. Ridge and a different cutoff can give different risk.
+Use K = 1 to compare the strongest direction in each file. Use a larger K
+to compare more leading directions.
+K must be a positive integer and 2 * K cannot exceed the retained rank.
+
+NOISE_VARIANCE is finite and nonnegative (default 1) in squared response
+units in either mode. Training noise is assumed independent with common variance.
+The angle is measured in the retained training space. The upper bound
+covers the training-noise risk for the observed holdout second moment.
+
+Comparison uses the training feature columns in both batches and skips
+extra columns in the holdout and baseline. Omit K in comparison mode.
+Use --rows FILE.csv or --rows FILE.md with --keys COL1,COL2 to save
+per-row variances with the listed key columns from both batches.
+Use --response-unit UNIT to label squared units (for example, packs).
+--weekly-report joins saved row variances to forecasts and actuals in packs.
+Use .md for a summary and rankings or .csv for all matched rows.
+--top sets the size of each Markdown ranking (default 10).
+--limit compares the holdout risk to a finite nonnegative variance.
+--json prints one comparison record with all fields.
+
+Use --details for key=value diagnostics. See README.md for limits.
+```
+
 ## Try the formula in a browser
 
-Open [docs/index.html](index.html) from the cloned folder in a browser for a local formula demo with built-in Gaussian designs. Change the angle and test eigenvalue floor or compare risk across model widths.
+Open [docs/index.html](index.html) in a browser. On macOS, run this from the cloned repository root.
+
+```sh
+open docs/index.html
+```
+
+The default plot shows this readout.
+
+```text
+At p = n and a cap of 5.00°, worst-case risk is 359.73, or 85.29× the aligned risk.
+```
+
+Change the angle and test eigenvalue floor or compare risk across model widths.
 
 ## Calculate risk in R
 

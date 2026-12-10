@@ -29,6 +29,14 @@ RS
 
 Use the default unit training-noise variance to compare the designs.
 
+Run this from the cloned repository root to use the bundled files.
+
+```sh
+Rscript --vanilla scripts/assess-shift.R examples/bikes-training.csv examples/bikes-adverse.csv --baseline examples/bikes-clear.csv
+```
+
+If you rebuilt the inputs, run this from `bike-case/` for the same result.
+
 ```sh
 Rscript --vanilla ../scripts/assess-shift.R bikes-training.csv bikes-adverse.csv --baseline bikes-clear.csv
 ```
