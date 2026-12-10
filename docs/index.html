@@ -69,7 +69,7 @@
     <figure aria-label="Prediction risk by model width">
       <svg id="chart" width="100%" role="img" aria-labelledby="chart-title chart-description"></svg>
       <figcaption>
-        <p>At the default 5° cap and 0.002 test floor, the exploratory 48-by-48 design goes from an aligned risk of 4.22 to a worst-case risk of 359.73. Across 100 independent designs of that size, the median worst-case risk was 34.77 and 86% were at or below 359.73. <a href="results.md">Study results</a></p>
+        <p>At the default 5° cap and 0.002 test floor, the exploratory 48-by-48 design goes from an aligned risk of 4.22 to a worst-case risk of 359.73. Across 100 independent designs of that size, the median worst-case risk was 34.77 and 86% were at or below 359.73.</p>
         <p>Aligned, worst-case and random-rotation risks share the test spectrum. The random median fixes both angles at the cap and draws directions uniformly in the retained complement. The isotropic reference has unit test eigenvalues. <a href="data.js">Design spectra and figure data</a></p>
       </figcaption>
     </figure>
@@ -90,7 +90,7 @@
     <p>Let <i>k</i> be the number of leading test directions. With at least 2<i>k</i> retained training directions, the exact worst risk at angle cap <i>θ</i> is</p>
     <p class="equation"><i>R</i><sub>max</sub>(<i>θ</i>) = <i>R</i><sub>0</sub> + <i>G</i> sin<sup>2</sup>(<i>θ</i>),</p>
     <p>where <i>R</i><sub>0</sub> is the aligned risk and <i>G</i> = (<i>h</i> − ℓ)(<i>S</i><sub>weak</sub> − <i>S</i><sub>strong</sub>). The values <i>h</i> and ℓ are the two test eigenvalues. The two sums use the inverse squared singular values of the weakest and strongest <i>k</i> retained training directions.</p>
-    <p id="validation">See the <a href="results.md">method and results</a> for the derivation, numerical checks and repeated-design results.</p>
+    <p id="validation">See the <a href="https://github.com/ByronLi0207/angle-budget/blob/main/docs/results.md">method and results</a> for the derivation, numerical checks and repeated-design results.</p>
   </section>
 
   <section aria-labelledby="limitations">
@@ -100,10 +100,8 @@
   </section>
 
   <section aria-labelledby="reproduce">
-    <h2 id="reproduce">Run locally</h2>
-    <p>Open <code>docs/index.html</code> directly from the cloned folder. Run the tests with R, Node.js and Make. To regenerate the research outputs under <code>build/</code>, use the separate reproduction target. <a href="../validation/DATA.md">Reproduction instructions</a></p>
-    <pre><code>make test
-make reproduce</code></pre>
+    <h2 id="reproduce">Reproduce the study</h2>
+    <p>Use R and Make. See the <a href="https://github.com/ByronLi0207/angle-budget/blob/main/validation/DATA.md">reproduction instructions</a> for the commands.</p>
   </section>
 
   <section aria-labelledby="references">

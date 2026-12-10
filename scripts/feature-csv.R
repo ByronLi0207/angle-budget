@@ -71,10 +71,15 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE) {
   output_order <- match(positions, columns)
 
   data_lines <- records[-1L]
+  if (length(header) == 1L && header_line < length(lines)) {
+    # A blank one-column record can be a missing value from an export.
+    data_lines <- seq.int(header_line + 1L, length(lines))
+  }
   if (!length(data_lines)) invalid(header_line + 1L, 1L, "missing feature rows. Add data after the header.")
   result <- matrix(0, length(data_lines), length(expected), dimnames = list(NULL, expected))
+  integer <- "(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[0-9]+)"
   number <- paste0(
-    "\\A[+-]?(?:(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\\.[0-9]*)?|\\.[0-9]+)",
+    "\\A[+-]?(?:", integer, "(?:\\.[0-9]*)?|\\.[0-9]+)",
     "(?:[Ee][+-]?[0-9]+)?\\z"
   )
   missing_value <- "missing value. Supply a decimal number or remove the incomplete row."
@@ -118,8 +123,16 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE) {
       fields <- fields[columns]
       bad_number <- match(FALSE, grepl(number, fields, perl = TRUE))
       if (!is.na(bad_number)) {
-        reason <- if (tolower(fields[bad_number]) %in% c("", "na", "n/a")) missing_value else
+        field <- fields[bad_number]
+        reason <- if (tolower(field) %in% c("", "na", "n/a")) {
+          missing_value
+        } else if (grepl(",", field, fixed = TRUE)) {
+          paste("expected a decimal number. Use one to three digits without a leading zero before",
+                "the first thousands comma and three digits in each later group.",
+                "Re-export with decimal dots and no grouping separators if needed.")
+        } else {
           "expected a decimal number. Use a value such as 12.5 or remove metadata columns from both files."
+        }
         invalid(line, column_label(columns[bad_number]), reason)
       }
       fields <- gsub(",", "", fields, fixed = TRUE)

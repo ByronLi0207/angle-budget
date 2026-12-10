@@ -7,7 +7,7 @@ Follow the [installation steps](../README.md#install) and run the commands from 
 - Use the actual numeric design matrices from the model. Apply the training units, centering, scaling and encoding to each file. Include the same intercept column if the model used one.
 - Keep only numeric feature columns in the training file. The holdout and any baseline must contain the same features. Feature names match after trimming spaces and ignoring case. Column order can differ.
 - Without `--baseline`, remove metadata from the holdout file. With `--baseline`, the holdout and baseline may keep extra columns. The comparison ignores those columns.
-- Use UTF-8 CSVs with headers and one record per line. Match each data row's field count to the header. Use commas to keep empty metadata fields in place, including at the end of a row. Resolve missing feature values and quote numbers with thousands separators, such as `"1,024.5"`.
+- Use UTF-8 CSVs with headers and one record per line. Match each data row's field count to the header. Use commas to keep empty metadata fields in place, including at the end of a row. Resolve missing feature values. A blank data line in a one-column CSV is a missing value.
 
 ## Choose the direction count and noise variance
 
@@ -16,6 +16,7 @@ Follow the [installation steps](../README.md#install) and run the commands from 
 - The tool uses the minimum-norm fit with its default singular-value cutoff. Ridge and fits using a different cutoff can have different risks.
 - The angle covers the retained training space. It can be zero even when features shift outside that space. When the leading directions are unresolved, the bound allows angles up to 90 degrees.
 - Both risk values are in squared response units. The upper value uses a two-level spectrum to bound the training-noise contribution for the supplied holdout second moment. Decisions about future batches and total prediction error need measured prediction errors.
+- Both modes stop when nearly dependent training directions make the retained space after the cutoff too uncertain to report risk.
 
 Keep one leading direction and set the training-noise variance to 2.
 
@@ -66,7 +67,7 @@ Holdout feature energy outside the retained training space is 0%.
 
 The first two paths are the training and holdout CSVs. After them, you can give the noise variance (default `1`). Omit `k` in this mode.
 
-`--limit` compares holdout risk to a limit in squared response units. Only a strictly greater risk exceeds it. The output remains a successful comparison either way.
+`--limit` compares holdout risk to a limit in squared response units. An equal risk is reported as at or below the limit. If a small difference is within rounding error, the comparison reports that it cannot decide. The comparison still exits with status 0.
 
 ### Set the noise variance for a comparison
 
@@ -83,7 +84,7 @@ Holdout feature energy outside the retained training space is 0%.
 
 ### Read the comparison fields
 
-Choose either `--details` for key-value diagnostics or `--json` for one record with both risks, holdout minus baseline, holdout divided by baseline, the limit result and both outside-energy fractions. The fractions use the model's feature units and range from 0 to 1. JSON uses `null` for a zero-energy batch's fraction, an unavailable ratio and an unset limit and verdict. A zero baseline risk makes the ratio unavailable.
+Choose either `--details` for key-value diagnostics or `--json` for one record with both risks, holdout minus baseline, holdout divided by baseline, the limit result and both outside-energy fractions. The fractions use the model's feature units and range from 0 to 1. JSON uses `null` for a zero-energy batch's fraction, an unavailable ratio, an unset limit and an unavailable verdict. The key-value format uses `NA` for the same fields. A zero baseline risk makes the ratio unavailable.
 
 ```sh
 Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv --baseline examples/line-baseline.csv --limit 0.3 --details

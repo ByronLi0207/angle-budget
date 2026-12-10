@@ -150,9 +150,12 @@ run_tests <- function() {
   stopifnot(any(grepl("90 degrees", invoke("tie train.csv", "tied.csv", k = "2"), fixed = TRUE)))
   cat("PASS shift reports a conservative bound for an unidentified leading plane\n")
 
-  writeLines(c("Flow,Current,Pressure", "1,1024.5,3", "4,-2000,6", "7,8000,10"), "clean.csv")
+  writeLines(c("Flow,Current,Pressure", "1,1024.5,3", "4,-2000,6", "7,8000,10",
+               "8,1250,11", "9,12480,12", "10,1250.5,13", "11,-1234567,14"), "clean.csv")
   exported <- paste0("\ufeff pressure ,FLOW,current\r\n3,1,\"1,024.5\"\r\n \r\n",
-                     "6,4,\"-2,000\"\r\n10,7,\"8,000\"")
+                     "6,4,\"-2,000\"\r\n10,7,\"8,000\"\r\n",
+                     "11,8,\"1,250\"\r\n12,9,\"+12,480\"\r\n",
+                     "13,10,\"1,250.5\"\r\n14,11,\"-1,234,567\"")
   writeBin(charToRaw(enc2utf8(exported)), "export.csv")
   stopifnot(identical(report(holdout = "clean.csv"), report(holdout = "export.csv")))
   cat("PASS shift accepts BOM, CRLF, blank lines, reordered headings and quoted thousands\n")
@@ -187,7 +190,7 @@ run_tests <- function() {
   expect_error('na.csv.*line 3, column 2.*Current.*missing.*supply', holdout = "na.csv")
   writeLines(c("Flow,Current,Pressure", "1,-1e-400,3"), "underflow.csv")
   expect_error('underflow.csv.*line 2, column 2.*Current.*too small.*unit', holdout = "underflow.csv")
-  writeLines(c("Flow,Current,Pressure", '1,"0,001e-400",3'), "grouped underflow.csv")
+  writeLines(c("Flow,Current,Pressure", '1,"1,001e-400",3'), "grouped underflow.csv")
   expect_error('line 2, column 2.*Current.*too small', holdout = "grouped underflow.csv")
   writeBin(c(charToRaw('Flow,Current,Pressure\n"1,024",2,'), as.raw(0xff), charToRaw("\n")),
            "encoding.csv")
@@ -242,6 +245,49 @@ run_tests <- function() {
   stopifnot(near_details[["exceeds_limit"]] == "true",
             as.numeric(near_details[["holdout_noise_risk"]]) > as.numeric(near_details[["limit"]]))
   cat("PASS comparison displays enough digits to verify a close limit decision\n")
+
+  writeLines(c("x,y,z", "200000000000000,200000000000000,200000000000000",
+               "200000000000000,200000000000001,200000000000000"), "near collinear holdout.csv")
+  rows <- readLines("near collinear holdout.csv")
+  writeLines(c(rows, rows[2L]), "near collinear training.csv")
+  # Averaging the two responses at the repeated row gives variance 1/2.
+  # The other row has variance 1. Both risk estimates must account for 0.75.
+  for (output in list(
+    invoke("near collinear training.csv", "near collinear holdout.csv"),
+    compare("near collinear holdout.csv", "near collinear holdout.csv",
+            "near collinear training.csv", flags = c("--limit", "0.745"))
+  )) {
+    stopifnot(identical(attr(output, "status"), 1L), length(output) == 1L,
+              grepl("near collinear training.csv.*cutoff.*risk, upper bound and limit decision are unavailable",
+                    output))
+  }
+  cat("PASS both modes withhold unreliable risk for a nearly dependent truncated design\n")
+
+  writeLines(c("x,y", "1,0", "0,1"), "identity.csv")
+  writeLines(c("x,y", "0,7", "0,7"), "repeated limit.csv")
+  writeLines(c("x,y", "0,7"), "single limit.csv")
+  repeated_limit <- compare("single limit.csv", "repeated limit.csv", "identity.csv",
+                            flags = c("--limit", "49", "--json"))
+  stopifnot(is.null(attr(repeated_limit, "status")),
+            grepl('"holdout_noise_risk":49,', repeated_limit, fixed = TRUE),
+            grepl('"noise_risk_difference":0,', repeated_limit, fixed = TRUE),
+            grepl('"exceeds_limit":false', repeated_limit, fixed = TRUE))
+  close_limit <- compare("single limit.csv", "repeated limit.csv", "identity.csv",
+                         flags = c("--limit", "48.99999999999999", "--json"))
+  stopifnot(is.null(attr(close_limit, "status")),
+            grepl('"exceeds_limit":null', close_limit, fixed = TRUE))
+  cat("PASS repeated rows preserve a tie and unresolved limit differences are reported\n")
+
+  writeLines(c("x,y", "1e200,0", "0,1e199"), "large training.csv")
+  writeLines(c("x,y", "1e200,1e-200"), "mixed scale holdout.csv")
+  mixed_scale <- compare_details("large training.csv", "mixed scale holdout.csv",
+                                 "large training.csv", variance = "1e-300",
+                                 flags = c("--limit", "0"))
+  # Both averaged, squared prediction weights are 1 to double precision.
+  close_to(as.numeric(mixed_scale[c("holdout_noise_risk", "baseline_noise_risk")]) / 1e-300,
+           c(1, 1))
+  stopifnot(mixed_scale[["exceeds_limit"]] == "true")
+  cat("PASS comparison preserves a representable risk when feature scales cannot be shared\n")
 
   formats <- c("--details", "--json")
   for (flags in list(formats, rev(formats))) {
@@ -314,6 +360,31 @@ run_tests <- function() {
               grepl(diagnostic[[2L]], output))
   }
   cat("PASS comparison accepts export metadata and locates invalid required fields\n")
+
+  writeLines(c("x", "1", "1"), "single column.csv")
+  writeLines(c("x", "1", "", "3"), "blank row.csv")
+  missing_row <- compare(training = "single column.csv", holdout = "blank row.csv",
+                         baseline = "single column.csv", flags = c("--limit", "3", "--json"))
+  stopifnot(identical(attr(missing_row, "status"), 1L), length(missing_row) == 1L,
+            grepl("blank row.csv.*line 3, column 1.*x.*missing value.*Supply a decimal number",
+                  missing_row))
+  cat("PASS comparison locates blank records in one-column exports\n")
+
+  writeLines(c("x,y", "1,0", "0,1"), "identity.csv")
+  for (value in c("0,123", "0,125", "01,250", "1,25", "12,34,567", "1,2500")) {
+    writeLines(c("x,y", sprintf('"%s",0', value)), "bad grouping.csv")
+    invalid_group <- compare(training = "identity.csv", holdout = "bad grouping.csv",
+                             baseline = "identity.csv", flags = c("--limit", "1"))
+    stopifnot(identical(attr(invalid_group, "status"), 1L), length(invalid_group) == 1L,
+              grepl("bad grouping.csv.*line 2, column 1.*x.*leading zero.*Re-export",
+                    invalid_group))
+  }
+  writeLines(c("x,y", "0.123,0"), "decimal dot.csv")
+  decimal <- compare_details(training = "identity.csv", holdout = "decimal dot.csv",
+                             baseline = "identity.csv", flags = c("--limit", "1"))
+  close_to(as.numeric(decimal[["holdout_noise_risk"]]), 0.015129)
+  stopifnot(decimal[["exceeds_limit"]] == "false")
+  cat("PASS comparison rejects malformed thousands groups in required numeric fields\n")
 }
 
 run_tests()

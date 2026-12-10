@@ -41,12 +41,11 @@ Run these commands from the cloned folder.
 | Show the numbers behind the holdout summary | `Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1 --details` | [Read the fields](docs/usage.md#read-the-holdout-fields) |
 | Choose the direction count and noise variance | `Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1 2` | [Set the angle inputs](docs/usage.md#choose-the-direction-count-and-noise-variance) |
 | Set the noise variance for a batch comparison | `Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 2 --baseline examples/line-baseline.csv` | [Set comparison inputs](docs/usage.md#set-the-noise-variance-for-a-comparison) |
-| Show comparison fields as key-value pairs | `Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv --baseline examples/line-baseline.csv --limit 0.3 --details` | [Read key-value output](docs/usage.md#read-the-comparison-fields) |
-| Read the comparison in another program | `Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv --baseline examples/line-baseline.csv --limit 0.3 --json` | [Read JSON output](docs/usage.md#read-the-comparison-fields) |
+| Read comparison fields as text or JSON | `Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv --baseline examples/line-baseline.csv --limit 0.3 --details` | [Read the fields](docs/usage.md#read-the-comparison-fields). For JSON, replace `--details` with `--json`. |
 | See command help | `Rscript --vanilla scripts/assess-shift.R --help` or `Rscript --vanilla scripts/assess-shift.R -h` | [Get help](docs/usage.md#get-command-help) |
 | Try the formula in a browser | Open `docs/index.html` | [Use the local demo](docs/usage.md#try-the-formula-in-a-browser) |
-| Calculate risk under rotation and find the angle that reaches a target | `R --vanilla` | [Run the R setup and calculations](docs/usage.md#calculate-risk-in-r) |
-| Rebuild the study tables and figures | `make reproduce` | [Reproduce the study](docs/usage.md#run-tests-and-rebuild-the-study) |
+
+The usage guide shows how to [calculate risk in R](docs/usage.md#calculate-risk-in-r) and [rebuild the study](docs/usage.md#run-tests-and-rebuild-the-study).
 
 ## Input format
 
@@ -54,7 +53,7 @@ Run these commands from the cloned folder.
 - Use the training units, centering, scaling, and encoding for all batches.
 - Include the same intercept column if the model used one.
 - Match feature names after trimming spaces and ignoring case. Column order can differ.
-- Resolve missing feature values and quote numbers with thousands separators, such as `"1,024.5"`.
+- Resolve missing feature values. Use decimal points and quote numbers with thousands commas, such as `"1,024.5"`.
 
 ## Limits and assumptions
 

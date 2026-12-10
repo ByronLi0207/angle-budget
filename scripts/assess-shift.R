@@ -8,7 +8,28 @@ leading_gap <- function(values, k, dimension) {
   values[k] - values[k + 1L] > dimension * .Machine$double.eps * values[1L]
 }
 
-empirical_holdout_risk <- function(design, holdout, projected) {
+check_retained_risk <- function(training, design, training_file) {
+  if (design$noise_variance == 0 || design$rank == 0L ||
+      design$rank == min(dim(training)) || !needs_refinement(design$singular_values)) {
+    return(invisible(NULL))
+  }
+
+  # For unit noise the mean risk on the training rows equals rank / n:
+  # X V / s has orthonormal columns. Check the projection against that
+  # identity. Agreement alone cannot validate a new batch or an angle bound.
+  unit <- 2^min(.Machine$double.max.exp - 1L, floor(log2(max(abs(training)))))
+  scores <- sweep((training / unit) %*% design$v, 2L, design$singular_values / unit, "/")
+  self_risk <- sum(scores^2) / nrow(training)
+  check <- if (!isTRUE(all.equal(self_risk, design$rank / nrow(training)))) {
+    " The training-row risk check disagrees with the retained rank."
+  } else ""
+  stop(encodeString(training_file), ": training data rows, feature columns 1 to ", ncol(training),
+       ": retained directions are nearly dependent after the singular-value cutoff.", check,
+       " The risk, upper bound and limit decision are unavailable. Check near-dependent feature ",
+       "columns against the fitted design and re-export at higher precision.", call. = FALSE)
+}
+
+empirical_holdout_risk <- function(design, holdout, projected, stable_mean = FALSE) {
   noise_variance <- design$noise_variance
   if (design$rank == 0L || noise_variance == 0) return(0)
   entries <- NULL
@@ -25,16 +46,33 @@ empirical_holdout_risk <- function(design, holdout, projected) {
     )
   }
   noise_sd <- sqrt(noise_variance)
-  empirical <- if (!is.null(entries) && all(is.finite(entries))) {
-    scaled_sum_squares(entries * noise_sd, nrow(holdout))
+  if (!is.null(entries) && all(is.finite(entries))) {
+    weighted <- entries * noise_sd
+    divisor <- nrow(holdout)
   } else {
-    scaled_sum_squares(sweep(projected, 2L, noise_sd / design$singular_values, "*"))
+    weights <- noise_sd / design$singular_values
+    weighted <- sweep(projected, 2L, weights, "*")
+    tiny <- weights < .Machine$double.xmin
+    if (any(tiny)) {
+      # Divide the projected feature before applying noise when the
+      # coefficient alone is too small to preserve in double precision.
+      weighted[, tiny] <- sweep(projected[, tiny, drop = FALSE], 2L,
+                                design$singular_values[tiny], "/") * noise_sd
+    }
+    divisor <- if (stable_mean) nrow(holdout) else 1
+  }
+  empirical <- if (stable_mean) {
+    magnitude <- max(abs(weighted))
+    if (magnitude == 0 || !is.finite(magnitude)) magnitude else
+      magnitude * (magnitude * (sum((weighted / magnitude)^2) / divisor))
+  } else {
+    scaled_sum_squares(weighted, divisor)
   }
   scalar_in_range(empirical, "empirical noise risk", 0)
   empirical
 }
 
-assess_shift_in_units <- function(training, holdout, k, noise_variance) {
+assess_shift_in_units <- function(training, holdout, k, noise_variance, training_file) {
   design <- design_spectrum(training, noise_variance)
   max_k <- design$rank %/% 2L
   if (max_k < 1L) {
@@ -46,6 +84,7 @@ assess_shift_in_units <- function(training, holdout, k, noise_variance) {
     stop("k must be an integer with 2 * k <= retained rank. The retained rank is ",
          design$rank, ". Use k <= ", max_k, ".", call. = FALSE)
   }
+  check_retained_risk(training, design, training_file)
 
   # Null-space coordinates contribute zero to the estimator's noise risk.
   projected <- (holdout %*% design$v) / sqrt(nrow(holdout))
@@ -76,8 +115,8 @@ assess_shift_in_units <- function(training, holdout, k, noise_variance) {
     empirical_noise_risk_upper = max(empirical, upper))
 }
 
-assess_shift <- function(training, holdout, k, noise_variance) {
-  original <- tryCatch(assess_shift_in_units(training, holdout, k, noise_variance),
+assess_shift <- function(training, holdout, k, noise_variance, training_file) {
+  original <- tryCatch(assess_shift_in_units(training, holdout, k, noise_variance, training_file),
                        error = identity)
   if (!inherits(original, "error")) return(original)
   if (!grepl("floating-point range|rank_tolerance|projected holdout features",
@@ -93,7 +132,7 @@ assess_shift <- function(training, holdout, k, noise_variance) {
   scaled_holdout <- holdout / unit
   if (unit > 1 && (!all(scaled_training * unit == training) ||
                   !all(scaled_holdout * unit == holdout))) stop(original)
-  tryCatch(assess_shift_in_units(scaled_training, scaled_holdout, k, noise_variance),
+  tryCatch(assess_shift_in_units(scaled_training, scaled_holdout, k, noise_variance, training_file),
            error = function(error) stop(original))
 }
 
@@ -107,7 +146,7 @@ outside_energy_fraction <- function(features, design) {
   min(1, sum(residual^2) / sum(normalized^2))
 }
 
-compare_batches <- function(training, holdout, baseline, noise_variance, limit) {
+compare_batches <- function(training, holdout, baseline, noise_variance, limit, training_file) {
   # Keep the common SVD and projections in range with a lossless change of units.
   magnitude <- max(abs(training), abs(holdout), abs(baseline))
   small <- sqrt(.Machine$double.xmin) / .Machine$double.eps
@@ -125,17 +164,31 @@ compare_batches <- function(training, holdout, baseline, noise_variance, limit) 
   # The direct comparison does not need the spectral risk weights for an angle bound.
   design <- design_spectrum(training, noise_variance = 0)
   design$noise_variance <- noise_variance
-  risk <- function(features) {
-    projected <- (features / sqrt(nrow(features))) %*% design$v
-    empirical_holdout_risk(design, features, projected)
+  check_retained_risk(training, design, training_file)
+  risk <- function(features, stable_mean = FALSE) {
+    projected <- if (stable_mean) features else features / sqrt(nrow(features))
+    empirical_holdout_risk(design, features, projected %*% design$v, stable_mean)
   }
   holdout_risk <- risk(holdout)
   baseline_risk <- risk(baseline)
+  near_limit <- function(value) {
+    !is.na(limit) && min(value, limit) > 0 &&
+      abs(value - limit) / max(value, limit) <= max(8, 2 * design$rank) * .Machine$double.eps
+  }
+  exceeds_limit <- holdout_risk > limit
+  if (near_limit(holdout_risk)) {
+    # Recompute near a decision boundary, dividing the sum of squares by
+    # the row count directly. Leave the usual estimates intact elsewhere.
+    holdout_risk <- risk(holdout, stable_mean = TRUE)
+    baseline_risk <- risk(baseline, stable_mean = TRUE)
+    exceeds_limit <- if (holdout_risk != limit && near_limit(holdout_risk)) NA else
+      holdout_risk > limit
+  }
   ratio <- if (baseline_risk > 0) holdout_risk / baseline_risk else NA_real_
   list(holdout_noise_risk = holdout_risk, baseline_noise_risk = baseline_risk,
        noise_risk_difference = holdout_risk - baseline_risk,
        noise_risk_ratio = if (is.finite(ratio)) ratio else NA_real_,
-       limit = limit, exceeds_limit = holdout_risk > limit,
+       limit = limit, exceeds_limit = exceeds_limit,
        holdout_outside_energy_fraction = outside_energy_fraction(holdout, design),
        baseline_outside_energy_fraction = outside_energy_fraction(baseline, design),
        retained_rank = design$rank, training_rows = nrow(training),
@@ -183,7 +236,10 @@ print_comparison <- function(result, json, details) {
   cat(sprintf(paste("Average prediction variance from training noise is %s on the holdout",
                     "and %.12g on the baseline (difference %.12g in squared response units, ratio %s).\n"),
               holdout_risk, result$baseline_noise_risk, result$noise_risk_difference, ratio))
-  if (!is.na(result$limit)) {
+  if (!is.na(result$limit) && is.na(result$exceeds_limit)) {
+    cat(sprintf("Holdout training-noise risk is too close to the limit of %s to decide. Review the comparison.\n",
+                limit))
+  } else if (!is.na(result$limit)) {
     outcome <- if (result$exceeds_limit) "exceeds" else "is at or below"
     cat(sprintf("Holdout training-noise risk %s the limit of %s.\n", outcome, limit))
   }
@@ -229,7 +285,7 @@ comparison_main <- function(args, usage) {
   training <- read_feature_csv(positional[1L])
   holdout <- read_feature_csv(positional[2L], colnames(training), allow_extra = TRUE)
   baseline <- read_feature_csv(options[["--baseline"]], colnames(training), allow_extra = TRUE)
-  result <- compare_batches(training, holdout, baseline, noise_variance, limit)
+  result <- compare_batches(training, holdout, baseline, noise_variance, limit, positional[1L])
   print_comparison(result, isTRUE(options[["--json"]]), isTRUE(options[["--details"]]))
 }
 
@@ -249,6 +305,7 @@ main <- function(args) {
       "Supply the actual numeric design matrices as UTF-8 CSVs with headers.",
       "Use the units, centering, scaling and encoding from training in both files,",
       "and include the intercept column if the model uses one.",
+      'Use decimal points and quote numbers with thousands commas, such as "1,024.5".',
       "",
       "This calculation uses minimum-norm least squares with the default",
       "singular-value cutoff. Ridge and a different cutoff can give different risk.",
@@ -290,7 +347,7 @@ main <- function(args) {
   holdout <- read_feature_csv(args[2L], expected = colnames(training))
   result <- c(training_rows = nrow(training), holdout_rows = nrow(holdout),
               features = ncol(training), leading_directions = k, noise_variance = noise_variance,
-              assess_shift(training, holdout, k, noise_variance))
+              assess_shift(training, holdout, k, noise_variance, args[1L]))
   if (details) {
     cat(sprintf("%s=%.12g\n", names(result), result), sep = "")
     return(invisible(NULL))
