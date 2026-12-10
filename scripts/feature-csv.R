@@ -2,7 +2,8 @@ nonzero_numeric_literal <- function(text) {
   grepl("^[+-]?(?:0[xX][0-9A-Fa-f.]*[1-9A-Fa-f]|[0-9.]*[1-9])", text, perl = TRUE)
 }
 
-read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_keys = NULL) {
+read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_keys = NULL,
+                             report_input = FALSE) {
   file_label <- encodeString(path)
   invalid <- function(line, column, reason) {
     stop(sprintf("%s: line %d, column %s: %s", file_label, line, column, reason),
@@ -66,8 +67,9 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_key
   positions <- match(tolower(expected), keys)
   missing <- match(TRUE, is.na(positions))
   if (!is.na(missing)) {
-    invalid(header_line, encodeString(expected[missing], quote = "'"),
-            "missing required feature. Use the same feature names in both files.")
+    reason <- if (report_input) "missing required column. Add it to the CSV export." else
+      "missing required feature. Use the same feature names in both files."
+    invalid(header_line, encodeString(expected[missing], quote = "'"), reason)
   }
   extra <- match(FALSE, seq_along(header) %in% positions)
   if (!allow_extra && !is.na(extra)) {
@@ -78,8 +80,9 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_key
     key_positions <- match(tolower(row_keys), keys)
     missing_key <- match(TRUE, is.na(key_positions))
     if (!is.na(missing_key)) {
-      invalid(header_line, encodeString(row_keys[missing_key], quote = "'"),
-              "missing row key. Add this column to both batch files or revise --keys.")
+      reason <- if (report_input) "missing row key or label. Add this column to the CSV export." else
+        "missing row key. Add this column to both batch files or revise --keys."
+      invalid(header_line, encodeString(row_keys[missing_key], quote = "'"), reason)
     }
   }
   columns <- sort(positions)
@@ -157,6 +160,8 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_key
           paste("expected a decimal number. Use one to three digits without a leading zero before",
                 "the first thousands comma and three digits in each later group.",
                 "Re-export with decimal dots and no grouping separators if needed.")
+        } else if (report_input) {
+          "expected a decimal number. Use a value such as 12.5."
         } else {
           "expected a decimal number. Use a value such as 12.5 or remove metadata columns from both files."
         }
@@ -175,5 +180,6 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_key
     }
   }
   if (length(row_keys)) attr(result, "row_keys") <- as.data.frame(key_values, optional = TRUE)
+  if (report_input) attr(result, "data_lines") <- data_lines
   result
 }

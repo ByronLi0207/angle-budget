@@ -417,6 +417,7 @@ main <- function(args) {
       "",
       paste("Usage:", usage),
       paste("Compare:", comparison_usage),
+      paste("Weekly report:", command, "--weekly-report ROWS.csv OUTCOMES.csv REPORT.md [--top N]"),
       paste("Example:", command, "examples/line-training.csv examples/line-holdout.csv 1"),
       "",
       "Supply the actual numeric design matrices as UTF-8 CSVs with headers.",
@@ -440,12 +441,18 @@ main <- function(args) {
       "Use --rows FILE.csv or --rows FILE.md with --keys COL1,COL2 to save",
       "per-row variances with the listed key columns from both batches.",
       "Use --response-unit UNIT to label squared units (for example, packs).",
+      "--weekly-report joins saved row variances to forecasts and actuals in packs.",
+      "Use a .md or .csv output path. --top sets the size of each list (default 10).",
       "--limit compares the holdout risk to a finite nonnegative variance.",
       "--json prints one comparison record with all fields.",
       "",
       "Use --details for key=value diagnostics. See README.md for limits."
     ))
     return(invisible(NULL))
+  }
+  if (identical(args[1L], "--weekly-report")) {
+    source(file.path(script_dir, "weekly-report.R"), local = TRUE)
+    return(weekly_report_main(args[-1L]))
   }
   if ("--baseline" %in% args) return(comparison_main(args, comparison_usage))
   if (any(args %in% c("--rows", "--keys", "--response-unit"))) {

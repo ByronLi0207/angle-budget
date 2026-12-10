@@ -504,6 +504,221 @@ run_tests <- function() {
   stopifnot(!file.exists("invalid.csv"), !file.exists("invalid.txt"),
             identical(input_before, readLines("keyed holdout.csv")))
   cat("PASS row report errors locate missing keys and protect input files\n")
+
+  weekly_header <- paste("week_start,store_id,sku,Comparison group,",
+                         "Prediction variance from training noise,Variance units", sep = "")
+  outcomes_header <- "week_start,store_id,sku,forecast_packs,actual_packs"
+  accented_sku <- "Cr\u00e8me|A"
+  row_path <- "weekly rows.csv"
+  outcomes_path <- "weekly outcomes.csv"
+  output_csv <- "weekly.csv"
+  output_md <- "weekly.md"
+  rows <- c(
+    sprintf('10/12/2026," 007 ",%s,holdout,0.25,(packs)^2', accented_sku),
+    '2026/10/05,008,B02,baseline,"1,250.5",(packs)^2',
+    '2026-10-05,007,C03,holdout,4.5,(packs)^2',
+    '2026-10-05,007,D04,holdout,6.75,(packs)^2',
+    '10/5/2026,009,E05,baseline,8.5,(packs)^2',
+    '2026/10/12,010,F06,baseline,"1,250.5",(packs)^2',
+    '2026-10-12,010,G07,holdout,0.5,(packs)^2'
+  )
+  # Actuals are deliberately shuffled; the first-ranked ties follow the handoff rows.
+  outcomes <- c(
+    '104, E05 ,2026/10/05,100,009',
+    '80,D04,10/5/2026,50,007',
+    sprintf('"1,004.5","  %s  ",2026-10-12,"1,034.5",007', accented_sku),
+    '16.5,F06,10/12/2026,18,010',
+    '12,G07,2026/10/12,12.5,010',
+    '9,B02,10/5/2026,10,008',
+    '30,C03,2026/10/05,50,007'
+  )
+  write_export <- function(lines, path) {
+    writeBin(charToRaw(enc2utf8(paste0("\ufeff", paste(lines, collapse = "\r\n")))), path)
+  }
+  write_export(c('" WEEK_START ", Store_ID , SKU ,comparison GROUP, Prediction Variance from Training Noise ,Variance Units',
+                 rows[1L], " ", rows[-1L]), row_path)
+  write_export(c(' Actual_PACKS , sku ," WEEK_START ", FORECAST_PACKS , store_ID ',
+                 outcomes[1L], "", outcomes[-1L]), outcomes_path)
+  weekly_report <- function(output = output_csv, handoff = row_path, actuals = outcomes_path,
+                            flags = character()) {
+    run_cli(c("--weekly-report", handoff, actuals, output, flags))
+  }
+  check_weekly_output <- function(result, path) {
+    if (!is.null(attr(result, "status"))) {
+      stop("Weekly report failed: ", paste(result, collapse = "\n"))
+    }
+    stopifnot(length(result) >= 2L, grepl("RMSE|weekly|week", result[1L], ignore.case = TRUE),
+              grepl(chartr("\\", "/", path), chartr("\\", "/", result[length(result)]), fixed = TRUE),
+              file.exists(path))
+  }
+  read_weekly <- function(path) {
+    read.csv(path, check.names = FALSE, colClasses = "character", fileEncoding = "UTF-8-BOM")
+  }
+  near_report_number <- function(actual, expected) {
+    stopifnot(length(actual) == length(expected), all(abs(as.numeric(actual) - expected) < 0.00051))
+  }
+  top_two <- c("--top", "2")
+  check_weekly_output(weekly_report(flags = top_two), output_csv)
+  output_bytes <- readBin(output_csv, "raw", file.size(output_csv))
+  stopifnot(identical(output_bytes[seq_len(3L)], as.raw(c(239L, 187L, 191L))),
+            identical(which(output_bytes == as.raw(13L)) + 1L, which(output_bytes == as.raw(10L))))
+  weekly <- read_weekly(output_csv)
+  stopifnot(identical(names(weekly), c("Section", "week_start", "Group", "store_id", "sku", "Measure", "Value")))
+  metadata <- weekly[weekly$Section == "Report details", ]
+  detail_measures <- c("Row report", "Forecast and actuals", "Response unit", "Variance unit", "Top rows per list")
+  stopifnot(nrow(metadata) == length(detail_measures), setequal(metadata$Measure, detail_measures),
+            identical(unname(setNames(metadata$Value, metadata$Measure)[detail_measures]),
+                      c(row_path, outcomes_path, "packs", "(packs)^2", "2")))
+
+  # The four week/group pairs have errors (20, -30), (1, -4), (30, 0.5), and (1.5).
+  weekly_dates <- rep(c("2026-10-05", "2026-10-12"), each = 2L)
+  weekly_groups <- rep(c("Promotion", "Regular"), 2L)
+  expected_rows <- c(2, 2, 2, 1)
+  expected_variance <- c(5.625, 629.5, 0.375, 1250.5)
+  expected_rmse <- c(sqrt(650), sqrt(8.5), sqrt(450.125), 1.5)
+  summary_measures <- c("Rows", "Average training-noise variance", "RMSE")
+  weekly_summary <- weekly[weekly$Section == "Weekly summary", ]
+  stopifnot(identical(weekly_summary$week_start, rep(weekly_dates, each = 3L)),
+            identical(weekly_summary$Group, rep(weekly_groups, each = 3L)),
+            identical(weekly_summary$Measure, rep(summary_measures, times = 4L)))
+  for (i in seq_along(summary_measures)) {
+    measure_rows <- weekly_summary[weekly_summary$Measure == summary_measures[i], ]
+    near_report_number(measure_rows$Value, list(expected_rows, expected_variance, expected_rmse)[[i]])
+  }
+  largest_errors <- weekly[weekly$Section == "Largest errors", ]
+  largest_variances <- weekly[weekly$Section == "Largest variances", ]
+  stopifnot(identical(largest_errors$Measure, rep("Absolute error", 2L)),
+            identical(largest_errors$week_start, c("10/12/2026", "2026-10-05")),
+            identical(largest_errors$store_id, c(" 007 ", "007")),
+            identical(largest_errors$sku, c(accented_sku, "D04")),
+            identical(largest_errors$Group, rep("Promotion", 2L)),
+            identical(largest_variances$Measure, rep("Training-noise variance", 2L)),
+            identical(largest_variances$week_start, c("2026/10/05", "2026/10/12")),
+            identical(largest_variances$store_id, c("008", "010")),
+            identical(largest_variances$sku, c("B02", "F06")),
+            identical(largest_variances$Group, rep("Regular", 2L)))
+  near_report_number(largest_errors$Value, c(30, 30))
+  near_report_number(largest_variances$Value, c(1250.5, 1250.5))
+  cat("PASS weekly CSV joins normalized keys, reports hand-calculated metrics and ranks distinct lists\n")
+
+  check_weekly_output(weekly_report(output_md, flags = top_two), output_md)
+  weekly_markdown <- readLines(output_md, encoding = "UTF-8")
+  markdown_table <- function(column_names, size) {
+    table_lines <- grep("^\\|", weekly_markdown, value = TRUE)
+    fields <- strsplit(table_lines, "(?<!\\\\)\\|", perl = TRUE)
+    fields <- lapply(fields, function(row) trimws(row[-1L]))
+    headings <- lapply(fields, gsub, pattern = "\\_", replacement = "_", fixed = TRUE)
+    header <- which(vapply(headings, identical, FALSE, column_names))
+    stopifnot(length(header) == 1L)
+    do.call(rbind, fields[header + 1L + seq_len(size)])
+  }
+  summary_table <- markdown_table(c("week_start", "Group", summary_measures), 4L)
+  stopifnot(identical(summary_table[, 1L], weekly_dates), identical(summary_table[, 2L], weekly_groups),
+            sum(grepl("(packs)^2", weekly_markdown, fixed = TRUE)) == 1L,
+            any(grepl("Largest errors", weekly_markdown, fixed = TRUE)),
+            any(grepl("Largest variances", weekly_markdown, fixed = TRUE)))
+  near_report_number(summary_table[, 3L], expected_rows)
+  near_report_number(summary_table[, 4L], expected_variance)
+  near_report_number(summary_table[, 5L], expected_rmse)
+  error_table <- markdown_table(c("week_start", "Group", "store_id", "sku", "Absolute error"), 2L)
+  variance_table <- markdown_table(c("week_start", "Group", "store_id", "sku", "Training-noise variance"), 2L)
+  stopifnot(identical(error_table[, 1L], largest_errors$week_start),
+            identical(error_table[, 4L], c("Cr\u00e8me\\|A", "D04")),
+            identical(variance_table[, 1L], largest_variances$week_start),
+            identical(variance_table[, 4L], largest_variances$sku))
+  near_report_number(error_table[, 5L], c(30, 30))
+  near_report_number(variance_table[, 5L], c(1250.5, 1250.5))
+  report_in_c_locale <- function(path) {
+    saved_locale <- Sys.getenv("LC_ALL", unset = NA_character_)
+    on.exit(if (is.na(saved_locale)) Sys.unsetenv("LC_ALL") else Sys.setenv(LC_ALL = saved_locale))
+    Sys.setenv(LC_ALL = "C")
+    weekly_report(path, flags = top_two)
+  }
+  dir.create("weekly reports")
+  c_path <- file.path("weekly reports", "weekly C.csv")
+  check_weekly_output(report_in_c_locale(c_path), c_path)
+  stopifnot(identical(readBin(c_path, "raw", file.size(c_path)), output_bytes))
+  cat("PASS weekly Markdown escapes SKU text and weekly CSV is byte-identical under C locale\n")
+
+  default_keys <- sprintf("2026-10-05,009,Default%02d", 1:12)
+  writeLines(c(weekly_header, paste0(default_keys, ",holdout,", 12:1, ",(packs)^2")), "default rows.csv")
+  writeLines(c(outcomes_header, paste0(default_keys, ",", 1:12, ",0")), "default outcomes.csv")
+  check_weekly_output(weekly_report("default.csv", "default rows.csv", "default outcomes.csv"), "default.csv")
+  default <- read_weekly("default.csv")
+  stopifnot(identical(default$sku[default$Section == "Largest errors"], sprintf("Default%02d", 12:3)),
+            identical(default$sku[default$Section == "Largest variances"], sprintf("Default%02d", 1:10)),
+            identical(default$Value[default$Measure == "Top rows per list"], "10"))
+  cat("PASS weekly report defaults to the ten highest rows in each ranking\n")
+
+  failure_csv <- "previous weekly.csv"
+  failure_bytes <- charToRaw("Keep the previous report.\r\n")
+  writeBin(failure_bytes, failure_csv)
+  bad_rows <- "bad weekly rows.csv"
+  bad_actuals <- "bad weekly outcomes.csv"
+  input_row <- "2026-10-05,001,A01,holdout,4,(packs)^2"
+  input_outcome <- "10/5/2026,001,A01,12,9"
+  simple_actuals <- "simple weekly outcomes.csv"
+  simple_rows <- "simple weekly rows.csv"
+  writeLines(c(weekly_header, input_row), simple_rows)
+  writeLines(c(outcomes_header, input_outcome), simple_actuals)
+  expect_weekly_failure <- function(result, patterns) {
+    message <- paste(result, collapse = "\n")
+    if (!identical(attr(result, "status"), 1L) ||
+        !all(vapply(patterns, grepl, FALSE, x = message, ignore.case = TRUE))) {
+      stop("Expected weekly diagnostic for ", paste(patterns, collapse = ", "), " but got ", message)
+    }
+    stopifnot(identical(readBin(failure_csv, "raw", file.size(failure_csv)), failure_bytes))
+  }
+  data_failure <- function(path, header, data, line, column, problem) {
+    writeLines(c(header, "", data), path)
+    files <- if (path == bad_rows) c(bad_rows, simple_actuals) else c(simple_rows, bad_actuals)
+    result <- weekly_report(failure_csv, files[1L], files[2L])
+    expect_weekly_failure(result, c(path, sprintf("line %d, column", line), column, problem,
+      "use |supply |remove |add |correct |fix |keep |set |re-export |include |match |fill |check |change |provide |export |regenerate |format "))
+  }
+  data_failure(bad_rows, weekly_header,
+               c(input_row, "2026/10/05, 001 ,A01,baseline,3,(packs)^2"), 4L, "week_start|key", "duplicat")
+  data_failure(bad_actuals, outcomes_header,
+               c(input_outcome, "2026-10-05,001, A01 ,14,9"), 4L, "week_start|key", "duplicat")
+  data_failure(bad_rows, weekly_header,
+               c(input_row, "2026-10-05,001,A02,holdout,4,(packs)^2"), 4L, "week_start|key", "unmatched|no matching|no match")
+  data_failure(bad_actuals, outcomes_header,
+               c(input_outcome, "2026-10-05,001,a01,13,9"), 4L, "week_start|key", "unmatched|no matching|no match")
+  cat("PASS weekly report rejects duplicates and unmatched keys on either side without replacing output\n")
+
+  data_failure(bad_rows, weekly_header, "2/29/2025,001,A01,holdout,4,(packs)^2", 3L, "week_start", "date")
+  data_failure(bad_actuals, outcomes_header, "2026/04/31,001,A01,12,9", 3L, "week_start", "date")
+  data_failure(bad_rows, weekly_header, sub("A01", " ", input_row), 3L, "sku", "missing|empty|blank")
+  data_failure(bad_rows, weekly_header, sub("holdout", "promo", input_row), 3L,
+               "Comparison group", "holdout|baseline")
+  data_failure(bad_rows, weekly_header, sub(",4,", ",-4,", input_row), 3L,
+               "Prediction variance from training noise", "nonnegative|negative")
+  data_failure(bad_rows, weekly_header, sub("packs", "cases", input_row), 3L,
+               "Variance units", "packs")
+  data_failure(bad_actuals, outcomes_header, sub(",12,", ',"12,34",', input_outcome), 3L,
+               "forecast_packs", "number|decimal|thousands")
+  data_failure(bad_actuals, outcomes_header, sub(",9$", ",Inf", input_outcome), 3L,
+               "actual_packs", "number|finite|decimal")
+  writeLines(c("", sub(",actual_packs", "", outcomes_header), sub(",9$", "", input_outcome)), bad_actuals)
+  expect_weekly_failure(weekly_report(failure_csv, simple_rows, bad_actuals),
+                        c(bad_actuals, "line 2, column", "actual_packs", "missing|required"))
+  cat("PASS weekly report locates invalid calendar dates, missing columns and malformed data\n")
+
+  stopifnot(any(grepl("--weekly-report", help, fixed = TRUE)))
+  for (top in c("0", "1.5", "not-a-count")) {
+    expect_weekly_failure(weekly_report(failure_csv, flags = c("--top", top)), c("--top", "positive integer"))
+  }
+  expect_weekly_failure(weekly_report(failure_csv, flags = "--top"), "--top")
+  expect_weekly_failure(weekly_report(failure_csv, flags = "--details"), "--details|--weekly-report")
+  expect_weekly_failure(weekly_report("invalid weekly.txt"), c("\\.csv", "\\.md"))
+  missing_dir <- file.path("absent weekly folder", "weekly.csv")
+  expect_weekly_failure(weekly_report(missing_dir), c("absent weekly folder", "write|writable"))
+  expect_weekly_failure(run_cli(c("--weekly-report", row_path, outcomes_path)), "--weekly-report")
+  input_bytes <- readBin(row_path, "raw", file.size(row_path))
+  expect_weekly_failure(weekly_report(row_path), c("input|row report", "different|same|overwrite"))
+  stopifnot(identical(readBin(row_path, "raw", file.size(row_path)), input_bytes),
+            !file.exists("invalid weekly.txt"), !file.exists(missing_dir))
+  cat("PASS weekly report documents usage, validates its options and protects input files\n")
 }
 
 run_tests()

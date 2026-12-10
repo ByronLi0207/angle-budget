@@ -154,6 +154,34 @@ Variance units are (packs)^2. Training noise variance is 144. Retained rank is 3
 - The variance uses the default minimum-norm cutoff. Without `--response-unit`, the unit label is `squared response units`. Add `--details` to see the batch counts and outside-energy fractions.
 - CSV uses UTF-8 with a byte order mark. When importing into a spreadsheet, set the keys to Text to keep their exact spelling.
 
+### Build a weekly forecast report
+
+The two bundled `weekly-*.csv` files use synthetic retail data. They cover 72 rows across two weeks, six stores, and six SKUs. `weekly-rows.csv` is a saved row report. `weekly-outcomes.csv` has forecasts and actual sales in packs.
+
+```sh
+Rscript --vanilla scripts/assess-shift.R --weekly-report examples/weekly-rows.csv examples/weekly-outcomes.csv weekly-review.md
+```
+
+```text
+Highest RMSE is 47.5955179963 packs (Regular, 2026-11-30) across 72 matched rows.
+Wrote weekly report to weekly-review.md.
+```
+
+The report lists the input files, units, and list size above the tables. RMSE is in packs and average training-noise variance is in packs squared.
+
+| week\_start | Group | Rows | Average training-noise variance | RMSE |
+| --- | --- | --- | --- | --- |
+| 2026-11-23 | Promotion | 18 | 29.6626678572 | 27.3211354897 |
+| 2026-11-23 | Regular | 18 | 6.39194983097 | 36.3142151536 |
+| 2026-11-30 | Promotion | 18 | 34.0843833534 | 18.5876302954 |
+| 2026-11-30 | Regular | 18 | 6.01475220874 | 47.5955179963 |
+
+The first row under **Largest errors** is `2026-11-30`, `002`, `SKU-COFFEE-340G` at 132 packs. The first row under **Largest variances** is `11/30/2026`, `019`, `SKU-PASTA-500G` at 68.9519421888 packs squared. Each list covers the full export, with up to 10 rows. Add `--top N` to change the size. Ties follow the order in the row report.
+
+- For your own data, make the first CSV with `--rows row-review.csv --keys week_start,store_id,sku --response-unit packs` in the batch comparison above. The second CSV needs the same three keys plus `forecast_packs` and `actual_packs`. Keep one row for each key in both files.
+- Headers can differ in case and surrounding spaces. Dates can use `YYYY-MM-DD`, `YYYY/MM/DD`, or month-first `M/D/YYYY`. Store and SKU codes match as case-sensitive text after trimming outer spaces. The lists keep the original keys from the row report.
+- Use a `.csv` output path for an Excel import. The file starts with report details, then uses `Section` and `Measure` to label each value. Import the three key columns as Text to preserve leading zeros and date spellings.
+
 ## Get command help
 
 - `--help` or `-h` prints usage to standard output and exits with status 0. Invalid arguments or data exit with status 1.
