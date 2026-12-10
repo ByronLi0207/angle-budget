@@ -2,7 +2,7 @@ nonzero_numeric_literal <- function(text) {
   grepl("^[+-]?(?:0[xX][0-9A-Fa-f.]*[1-9A-Fa-f]|[0-9.]*[1-9])", text, perl = TRUE)
 }
 
-read_feature_csv <- function(path, expected = NULL) {
+read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE) {
   file_label <- encodeString(path)
   invalid <- function(line, column, reason) {
     stop(sprintf("%s: line %d, column %s: %s", file_label, line, column, reason),
@@ -63,10 +63,12 @@ read_feature_csv <- function(path, expected = NULL) {
             "missing required feature. Use the same feature names in both files.")
   }
   extra <- match(FALSE, seq_along(header) %in% positions)
-  if (!is.na(extra)) {
+  if (!allow_extra && !is.na(extra)) {
     invalid(header_line, column_label(extra),
             "unexpected feature. Remove metadata or include the numeric feature in both files.")
   }
+  columns <- sort(positions)
+  output_order <- match(positions, columns)
 
   data_lines <- records[-1L]
   if (!length(data_lines)) invalid(header_line + 1L, 1L, "missing feature rows. Add data after the header.")
@@ -83,11 +85,12 @@ read_feature_csv <- function(path, expected = NULL) {
     if (any(grepl('"', records, fixed = TRUE))) return(NULL)
     fields <- strsplit(paste0(records, ","), ",", fixed = TRUE)
     if (any(lengths(fields) != length(header))) return(NULL)
+    if (length(columns) < length(header)) fields <- lapply(fields, `[`, columns)
     fields <- trimws(unlist(fields, use.names = FALSE))
     if (!all(grepl(number, fields, perl = TRUE))) return(NULL)
     values <- as.numeric(fields)
     if (any(!is.finite(values)) || any(nonzero_numeric_literal(fields[values == 0]))) return(NULL)
-    matrix(values, ncol = length(header), byrow = TRUE)
+    matrix(values, ncol = length(columns), byrow = TRUE)
   }
 
   # Bound the temporary field vectors even when an export has many columns.
@@ -96,33 +99,35 @@ read_feature_csv <- function(path, expected = NULL) {
     rows <- start:min(start + batch_size - 1L, length(data_lines))
     plain <- parse_plain(lines[data_lines[rows]])
     if (!is.null(plain)) {
-      result[rows, ] <- plain[, positions, drop = FALSE]
+      result[rows, ] <- plain[, output_order, drop = FALSE]
       next
     }
     for (row in rows) {
       line <- data_lines[row]
       fields <- parse_record(line)
       width <- length(fields)
-      if (width < length(header)) invalid(line, column_label(width + 1L), missing_value)
+      absent <- match(TRUE, columns > width)
+      if (!is.na(absent)) invalid(line, column_label(columns[absent]), missing_value)
       if (width > length(header)) {
         invalid(line, length(header) + 1L, "unexpected field. Match the header width and quote numbers containing commas.")
       }
+      fields <- fields[columns]
       bad_number <- match(FALSE, grepl(number, fields, perl = TRUE))
       if (!is.na(bad_number)) {
         reason <- if (tolower(fields[bad_number]) %in% c("", "na", "n/a")) missing_value else
           "expected a decimal number. Use a value such as 12.5 or remove metadata columns from both files."
-        invalid(line, column_label(bad_number), reason)
+        invalid(line, column_label(columns[bad_number]), reason)
       }
       fields <- gsub(",", "", fields, fixed = TRUE)
       values <- as.numeric(fields)
       overflow <- match(FALSE, is.finite(values))
-      if (!is.na(overflow)) invalid(line, column_label(overflow), "number must be finite. Use a larger unit.")
+      if (!is.na(overflow)) invalid(line, column_label(columns[overflow]), "number must be finite. Use a larger unit.")
       zeros <- which(values == 0)
       underflow <- match(TRUE, nonzero_numeric_literal(fields[zeros]))
       if (!is.na(underflow)) {
-        invalid(line, column_label(zeros[underflow]), "number is too small to represent. Use a smaller unit.")
+        invalid(line, column_label(columns[zeros[underflow]]), "number is too small to represent. Use a smaller unit.")
       }
-      result[row, ] <- values[positions]
+      result[row, ] <- values[output_order]
     }
   }
   result

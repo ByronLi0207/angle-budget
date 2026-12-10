@@ -194,6 +194,94 @@ run_tests <- function() {
   expect_error('encoding.csv.*line 2, column 3.*invalid UTF-8.*re-export', holdout = "encoding.csv")
   expect_error('k must be an integer.*retained rank', k = "2")
   cat("PASS shift rejects invalid data with line and column diagnostics\n")
+
+  compare <- function(baseline = "normal.csv", holdout = "check.csv", training = "rank one.csv",
+                      variance = NULL, flags = NULL) {
+    run_cli(c(training, holdout, variance, "--baseline", baseline, flags))
+  }
+  compare_details <- function(...) {
+    output <- compare(..., flags = "--details")
+    if (!is.null(attr(output, "status"))) stop(paste(output, collapse = "\n"))
+    fields <- strsplit(output, "=", fixed = TRUE)
+    stopifnot(all(lengths(fields) == 2L))
+    setNames(vapply(fields, `[`, "", 2L), vapply(fields, `[`, "", 1L))
+  }
+  writeLines(c("Flow,Current", "1,1", "2,2", "3,3"), "rank one.csv")
+  writeLines(c("Flow,Current", "1,1", "2,2"), "normal.csv")
+  writeLines(c("Flow,Current", "3,1", "3,5"), "check.csv")
+
+  # Ordinary least squares on the identifiable scalar row coordinate a gives
+  # variance sigma^2 * a^2 / 14. The check rows have a = 2, 4 and each leaves
+  # squared residual 2, with total squared feature energy 10 + 34.
+  fields <- c("retained_rank", "holdout_noise_risk", "baseline_noise_risk",
+              "noise_risk_difference", "noise_risk_ratio", "holdout_outside_energy_fraction")
+  comparison <- compare_details(variance = "2")
+  close_to(as.numeric(comparison[fields]), c(1, 10 / 7, 5 / 14, 15 / 14, 4, 1 / 11))
+  summary <- compare(flags = c("--limit", "0.5"))
+  stopifnot(is.null(attr(summary, "status")), grepl("training noise", summary[1L], fixed = TRUE),
+            any(grepl("exceeds", summary, fixed = TRUE)))
+  below <- compare(flags = c("--limit", "1", "--json"))
+  stopifnot(is.null(attr(below, "status")), length(below) == 1L,
+            startsWith(below, "{"), endsWith(below, "}"),
+            grepl('"exceeds_limit":false', below, fixed = TRUE))
+  writeLines(c("Flow", "1"), "unit row.csv")
+  equal <- compare(training = "unit row.csv", holdout = "unit row.csv",
+                   baseline = "unit row.csv", flags = c("--limit", "1", "--json"))
+  stopifnot(grepl('"exceeds_limit":false', equal, fixed = TRUE))
+  cat("PASS comparison agrees with scalar least squares and checks the holdout limit\n")
+
+  single <- compare_details(training = "single train.csv", holdout = "single holdout.csv",
+                            baseline = "single train.csv")
+  close_to(as.numeric(single[fields]), c(1, 5 / 7, 1 / 3, 8 / 21, 15 / 7, 0))
+  zero <- compare(training = "single train.csv", holdout = "single holdout.csv",
+                  baseline = "single train.csv", variance = "0", flags = "--json")
+  stopifnot(grepl('"noise_risk_ratio":null', zero, fixed = TRUE),
+            grepl('"exceeds_limit":null', zero, fixed = TRUE))
+  rank_zero <- compare_details(training = "zero holdout.csv")
+  close_to(as.numeric(rank_zero[fields[-5L]]), c(0, 0, 0, 0, 1))
+  no_energy <- compare(holdout = "zero holdout.csv", baseline = "zero holdout.csv", flags = "--json")
+  stopifnot(grepl('"holdout_outside_energy_fraction":null', no_energy, fixed = TRUE),
+            grepl('"noise_risk_ratio":null', no_energy, fixed = TRUE))
+  cat("PASS comparison reports rank zero, single features and undefined ratios\n")
+
+  # Directly measuring the residual keeps a small outside energy visible.
+  for (unit in c(1, 1e-160, 1e160)) {
+    writeLines(c("Flow,Current", paste(2 * unit, 0, sep = ",")), "energy train.csv")
+    writeLines(c("Flow,Current", paste(2 * unit, unit * 1e-8, sep = ",")), "energy check.csv")
+    energy <- compare_details(training = "energy train.csv", baseline = "energy train.csv",
+                              holdout = "energy check.csv")
+    close_to(as.numeric(energy[["holdout_noise_risk"]]), 1)
+    close_to(as.numeric(energy[["holdout_outside_energy_fraction"]]) / 2.5e-17, 1)
+  }
+  cat("PASS comparison preserves small outside energy across common units\n")
+
+  writeLines(c("Flow,Current", "2,1024.5", "4,-2000"), "clean normal.csv")
+  dirty <- paste0("\ufeff lot , CURRENT , flow , Note\r\nA41,\"1,024.5\",2,\"started, OK\"\r\n",
+                  " \r\nA42,\"-2,000\",4,")
+  writeBin(charToRaw(enc2utf8(dirty)), "export normal.csv")
+  clean <- compare_details(baseline = "clean normal.csv", holdout = "clean normal.csv")
+  exported <- compare_details(baseline = "export normal.csv", holdout = "export normal.csv")
+  stopifnot(identical(clean, exported))
+  writeLines(c("Lot,Current,Flow,Note", "A41,1024.5,2,ok", "A42,-2000,4,"), "plain normal.csv")
+  stopifnot(identical(clean, compare_details(baseline = "plain normal.csv", holdout = "plain normal.csv")))
+  writeLines(c("Lot,Current,Flow,Note", "A41,1024.5,2,ok", "A42,-2000,4"), "plain normal.csv")
+  stopifnot(identical(clean, compare_details(baseline = "plain normal.csv", holdout = "plain normal.csv")))
+  writeLines(c("Flow,Current,Lot", "1,2,A41", "", '4,"N/A",A42'), "blank normal.csv")
+  writeLines(c("Lot,Current,Flow", 'A43,"12,34",7'), "bad check.csv")
+  diagnostics <- list(
+    list(compare(baseline = "blank normal.csv"),
+         "blank normal.csv.*line 4, column 2.*Current.*missing.*Supply a decimal number"),
+    list(compare(holdout = "bad check.csv"),
+         "bad check.csv.*line 2, column 2.*Current.*decimal number"),
+    list(compare(flags = c("--limit", "1e-999")), "--limit.*too small"),
+    list(run_cli(c("rank one.csv", "check.csv", "--baseline", "--json")), "--baseline.*FILE")
+  )
+  for (diagnostic in diagnostics) {
+    output <- diagnostic[[1L]]
+    stopifnot(identical(attr(output, "status"), 1L), length(output) == 1L,
+              grepl(diagnostic[[2L]], output))
+  }
+  cat("PASS comparison accepts export metadata and locates invalid required fields\n")
 }
 
 run_tests()

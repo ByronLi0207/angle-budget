@@ -50,6 +50,26 @@ empirical_noise_risk=0.381136960095
 empirical_noise_risk_upper=1.19326712004
 ```
 
+## Comparing a holdout to a normal batch
+
+Run from the cloned repository root. The normal batch is synthetic.
+
+```sh
+Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv --baseline examples/line-baseline.csv --limit 0.3
+```
+
+```text
+Average prediction variance from training noise is 0.381136960095 on the holdout and 0.223298848815 on the baseline (difference 0.15783811128 in squared response units, ratio 1.70684695473).
+Holdout training-noise risk exceeds the limit of 0.3.
+Holdout feature energy outside the retained training space is 0%.
+```
+
+The first two paths are the training and holdout CSVs. After them, you can give the noise variance (default `1`). Omit `k` in this mode. The holdout and baseline must contain the training feature columns. Extra columns in those two files are ignored.
+
+`--limit` compares holdout risk to a limit in squared response units. Only a strictly greater risk exceeds it. The output remains a successful comparison either way.
+
+Use `--details` for key-value diagnostics or `--json` for one record with both risks, holdout minus baseline, holdout divided by baseline, the limit result and both outside-energy fractions. The fractions use the model's feature units and range from 0 to 1. JSON uses `null` for a zero-energy batch's fraction, an unavailable ratio and an unset limit and verdict. A zero baseline risk makes the ratio unavailable.
+
 ## Formula demo and R functions
 
 Open [docs/index.html](docs/index.html) from the cloned folder in a browser for a local formula demo with built-in Gaussian designs. Change the angle and test eigenvalue floor or compare risk across model widths.
