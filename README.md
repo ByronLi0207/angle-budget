@@ -4,6 +4,16 @@ How much worse can a linear model's predictions get when the directions that mat
 
 For a fixed training design, this code gives the exact worst case of the noise part of the prediction risk when the leading test directions may rotate by up to a chosen angle. It also gives the angle at which the risk reaches a level you name, for example twice the aligned risk. Near interpolation that angle can be well under one degree.
 
+Install R, then clone the repository and start R from its root folder.
+
+```sh
+git clone https://github.com/ByronLi0207/angle-budget
+cd angle-budget
+R --vanilla
+```
+
+Run this example in R.
+
 ```r
 source("R/angle-budget.R")
 
@@ -16,6 +26,8 @@ angle_risk(terms, degrees = 5)               # 0.4684962  worst case within 5 de
 crossing_angle(terms, target = 2 * terms$aligned)   # 8.67638  degrees at which the risk has doubled
 ```
 
+Enter `q("no")` to return to the shell in the repository root.
+
 `k` is the number of leading test directions that carry most of the variance and `low` is the variance of the others. Angles are in degrees. `crossing_angle()` returns `NA` if the target cannot be reached.
 
 ![Worst-case risk under a 5-degree rotation, by model width, with the risk curve near the interpolation threshold.](validation/width-risk.png)
@@ -24,7 +36,7 @@ In the Gaussian design of the figure, a tilt of about 0.54 degrees doubles the r
 
 ## Using the code
 
-The functions are plain R in `R/`, with no packages beyond base R. Clone the repository and `source()` the file you need.
+The functions use base R. Source `R/angle-budget.R` before either of the other files.
 
 | File | What it has |
 | --- | --- |
@@ -32,11 +44,11 @@ The functions are plain R in `R/`, with no packages beyond base R. Clone the rep
 | `R/reference-budget.R` | risk bounds for rotations around a reference set of directions |
 | `R/target-screen.R` | an upper bound on the risk estimated from unlabeled target features |
 
-[docs/index.html](docs/index.html) is a page where the angle, width and noise floor can be changed. It runs from a local copy.
+Open [docs/index.html](docs/index.html) from the cloned folder in a browser. Change the angle and test eigenvalue floor, or compare risk across model widths.
 
 ## Assessing a held-out feature file
 
-Pass two UTF-8 CSVs of model-ready numeric features with one record per line. Holdout headers can differ in order and case. Numbers with thousands separators must be quoted.
+Pass two UTF-8 CSVs with a header and one record per line. Use the same model-ready numeric feature columns in both files. Holdout headers can differ in order, case and surrounding spaces. Remove metadata columns, resolve missing feature values and quote numbers with thousands separators, such as `"1,024.5"`.
 
 ```sh
 Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1
@@ -54,7 +66,7 @@ empirical_noise_risk=0.381136960095
 empirical_noise_risk_upper=1.19326712004
 ```
 
-The last argument above is `k` and requires `2 * k <= retained_rank`. An optional fourth argument sets the training-noise variance (default `1`).
+The third argument is `k`, a positive integer with `2 * k <= retained_rank`. An optional fourth argument sets the training-noise variance to a finite nonnegative value (default `1`).
 The angle is measured in the retained training space and is `NA` at a tied leading cutoff. The two-level upper bound applies to training-noise risk on the supplied holdout second moment.
 
 ## Limits
@@ -71,6 +83,6 @@ The method, the proofs and the validation runs are in [docs/results.md](docs/res
 make test
 ```
 
-This needs R and Node.js. MIT license. The wine data have their own terms in [data/README.md](data/README.md).
+This needs R, Node.js and Make. MIT license. The wine data have their own terms in [data/README.md](data/README.md).
 
 Developed with AI coding assistants under the author's direction.

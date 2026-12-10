@@ -1,3 +1,7 @@
+nonzero_numeric_literal <- function(text) {
+  grepl("^[+-]?(?:0[xX][0-9A-Fa-f.]*[1-9A-Fa-f]|[0-9.]*[1-9])", text, perl = TRUE)
+}
+
 read_feature_csv <- function(path, expected = NULL) {
   file_label <- encodeString(path)
   invalid <- function(line, column, reason) {
@@ -13,18 +17,20 @@ read_feature_csv <- function(path, expected = NULL) {
     }
   )
   bad_encoding <- match(FALSE, validUTF8(lines))
-  if (!is.na(bad_encoding)) invalid(bad_encoding, 1L, "invalid UTF-8")
-  records <- which(nzchar(trimws(lines)))
-  if (!length(records)) invalid(1L, 1L, "missing CSV header")
 
-  parse_record <- function(line) {
+  parse_record <- function(line, use_bytes = FALSE) {
     # A leading comma and the contiguous match anchor give each field a
     # delimiter, including empty and trailing fields.
     record <- paste0(",", lines[line])
     pattern <- '\\G,[ \t]*(?:"(?:[^"]|"")*"|[^",]*)[ \t]*(?=,|\\z)'
-    fields <- regmatches(record, gregexpr(pattern, record, perl = TRUE))[[1L]]
+    fields <- regmatches(record, gregexpr(pattern, record, perl = TRUE, useBytes = use_bytes))[[1L]]
+    if (use_bytes) {
+      column <- match(FALSE, validUTF8(fields), nomatch = length(fields) + 1L)
+      invalid(line, column, "invalid UTF-8. Re-export the file as UTF-8 CSV.")
+    }
     if (sum(nchar(fields)) != nchar(record)) {
-      invalid(line, length(fields) + 1L, "invalid CSV quoting. Use one line per record.")
+      invalid(line, length(fields) + 1L,
+              "invalid CSV quoting. Use one line per record and write a literal quote as two quotes inside a field.")
     }
     fields <- trimws(substring(fields, 2L))
     quoted <- startsWith(fields, '"')
@@ -33,47 +39,91 @@ read_feature_csv <- function(path, expected = NULL) {
     trimws(fields)
   }
 
+  if (!is.na(bad_encoding)) parse_record(bad_encoding, use_bytes = TRUE)
+  records <- which(nzchar(trimws(lines)))
+  if (!length(records)) invalid(1L, 1L, "missing CSV header. Add a row with feature names.")
   header_line <- records[1L]
   header <- parse_record(header_line)
   column_label <- function(index) {
     sprintf("%d (%s)", index, encodeString(header[index], quote = "'"))
   }
   blank <- match("", header)
-  if (!is.na(blank)) invalid(header_line, blank, "missing feature name")
+  if (!is.na(blank)) invalid(header_line, blank, "missing feature name. Name this column.")
   keys <- tolower(header)
   duplicate <- anyDuplicated(keys)
-  if (duplicate > 0L) invalid(header_line, column_label(duplicate), "duplicate feature name")
+  if (duplicate > 0L) {
+    invalid(header_line, column_label(duplicate), "duplicate feature name. Use a unique name for each feature.")
+  }
 
   if (is.null(expected)) expected <- header
   positions <- match(tolower(expected), keys)
   missing <- match(TRUE, is.na(positions))
   if (!is.na(missing)) {
-    invalid(header_line, encodeString(expected[missing], quote = "'"), "missing required feature")
+    invalid(header_line, encodeString(expected[missing], quote = "'"),
+            "missing required feature. Use the same feature names in both files.")
   }
   extra <- match(FALSE, seq_along(header) %in% positions)
-  if (!is.na(extra)) invalid(header_line, column_label(extra), "unexpected feature")
+  if (!is.na(extra)) {
+    invalid(header_line, column_label(extra),
+            "unexpected feature. Remove metadata or include the numeric feature in both files.")
+  }
 
   data_lines <- records[-1L]
-  if (!length(data_lines)) invalid(header_line + 1L, 1L, "missing feature rows")
+  if (!length(data_lines)) invalid(header_line + 1L, 1L, "missing feature rows. Add data after the header.")
   result <- matrix(0, length(data_lines), length(expected), dimnames = list(NULL, expected))
   number <- paste0(
     "\\A[+-]?(?:(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\\.[0-9]*)?|\\.[0-9]+)",
     "(?:[Ee][+-]?[0-9]+)?\\z"
   )
-  for (row in seq_along(data_lines)) {
-    line <- data_lines[row]
-    fields <- parse_record(line)
-    width <- length(fields)
-    if (width < length(header)) invalid(line, column_label(width + 1L), "missing value")
-    if (width > length(header)) {
-      invalid(line, length(header) + 1L, "unexpected field. Quote numbers containing commas.")
+  missing_value <- "missing value. Supply a decimal number or remove the incomplete row."
+
+  parse_plain <- function(records) {
+    # Split ordinary numeric rows together. The appended comma preserves an empty last field.
+    # Quoted or invalid batches use the record parser, which pinpoints the first bad field.
+    if (any(grepl('"', records, fixed = TRUE))) return(NULL)
+    fields <- strsplit(paste0(records, ","), ",", fixed = TRUE)
+    if (any(lengths(fields) != length(header))) return(NULL)
+    fields <- trimws(unlist(fields, use.names = FALSE))
+    if (!all(grepl(number, fields, perl = TRUE))) return(NULL)
+    values <- as.numeric(fields)
+    if (any(!is.finite(values)) || any(nonzero_numeric_literal(fields[values == 0]))) return(NULL)
+    matrix(values, ncol = length(header), byrow = TRUE)
+  }
+
+  # Bound the temporary field vectors even when an export has many columns.
+  batch_size <- max(1L, min(4096L, 65536L %/% length(header)))
+  for (start in seq.int(1L, length(data_lines), by = batch_size)) {
+    rows <- start:min(start + batch_size - 1L, length(data_lines))
+    plain <- parse_plain(lines[data_lines[rows]])
+    if (!is.null(plain)) {
+      result[rows, ] <- plain[, positions, drop = FALSE]
+      next
     }
-    bad_number <- match(FALSE, grepl(number, fields, perl = TRUE))
-    if (!is.na(bad_number)) invalid(line, column_label(bad_number), "expected a decimal number")
-    values <- as.numeric(gsub(",", "", fields, fixed = TRUE))
-    overflow <- match(FALSE, is.finite(values))
-    if (!is.na(overflow)) invalid(line, column_label(overflow), "number must be finite")
-    result[row, ] <- values[positions]
+    for (row in rows) {
+      line <- data_lines[row]
+      fields <- parse_record(line)
+      width <- length(fields)
+      if (width < length(header)) invalid(line, column_label(width + 1L), missing_value)
+      if (width > length(header)) {
+        invalid(line, length(header) + 1L, "unexpected field. Match the header width and quote numbers containing commas.")
+      }
+      bad_number <- match(FALSE, grepl(number, fields, perl = TRUE))
+      if (!is.na(bad_number)) {
+        reason <- if (tolower(fields[bad_number]) %in% c("", "na", "n/a")) missing_value else
+          "expected a decimal number. Use a value such as 12.5 or remove metadata columns from both files."
+        invalid(line, column_label(bad_number), reason)
+      }
+      fields <- gsub(",", "", fields, fixed = TRUE)
+      values <- as.numeric(fields)
+      overflow <- match(FALSE, is.finite(values))
+      if (!is.na(overflow)) invalid(line, column_label(overflow), "number must be finite. Use a larger unit.")
+      zeros <- which(values == 0)
+      underflow <- match(TRUE, nonzero_numeric_literal(fields[zeros]))
+      if (!is.na(underflow)) {
+        invalid(line, column_label(zeros[underflow]), "number is too small to represent. Use a smaller unit.")
+      }
+      result[row, ] <- values[positions]
+    }
   }
   result
 }

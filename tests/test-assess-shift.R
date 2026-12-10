@@ -62,6 +62,23 @@ run_tests <- function() {
   close_to(doubled[risk_fields], unname(2 * result[risk_fields]))
   cat("PASS shift angle and risk agree with least squares and a rotation sweep\n")
 
+  expect_error('usage: Rscript --vanilla scripts/assess-shift.R', k = NULL)
+  expect_error('third argument k.*positive integer.*1.5', training = "absent.csv", k = "1.5")
+  expect_error('fourth argument.*noise variance.*nonnegative.*-1', variance = "-1")
+  expect_error('fourth argument.*noise variance.*too small', variance = "1e-999")
+  expect_error('fourth argument.*noise variance.*too small', variance = "-1e-999")
+  expect_error('fourth argument.*noise variance.*too small', variance = "0x1p-9999")
+  zero_noise <- report(variance = "0e-100")
+  close_to(zero_noise[risk_fields], c(0, 0))
+  close_to(report(variance = "0x0p-9999")[risk_fields], c(0, 0))
+  cat("PASS shift validates command arguments without silently rounding variance to zero\n")
+
+  expect_error('retained rank is 3.*use k <= 1', k = "2")
+  write_csv(x * 0, "zero train.csv")
+  expect_error('retained rank is 0.*at least two independent directions',
+               training = "zero train.csv")
+  cat("PASS shift explains how to correct an insufficient retained rank\n")
+
   # The fourth feature carries target energy outside the retained training space.
   write_csv(cbind(x, Offset = 0), "wide train.csv")
   write_csv(cbind(z, Offset = c(1e6, -1e6, 1e6)), "wide holdout.csv")
@@ -70,6 +87,33 @@ run_tests <- function() {
   measures <- c("max_angle_degrees", risk_fields)
   close_to(wide[measures], unname(result[measures]))
   cat("PASS shift ignores holdout energy outside the retained training space\n")
+
+  # The only holdout row is an exact training row. In the square fit its
+  # prediction variance is 1. Duplicating that direction at twice its scale
+  # in a tall fit reduces the variance to 1 / (1 + 2^2).
+  writeLines(c("Flow,Current", "35,37",
+               paste(sprintf("%.17g", c(37, -35) * 2^-48), collapse = ",")), "weak.csv")
+  writeLines(c("Flow,Current", "35,37"), "aligned.csv")
+  close_to(report("weak.csv", "aligned.csv")[["empirical_noise_risk"]], 1)
+  writeLines(c(readLines("weak.csv"), "70,74"), "weak tall.csv")
+  close_to(report("weak tall.csv", "aligned.csv")[["empirical_noise_risk"]], 1 / 5)
+  cat("PASS shift preserves empirical risk along ill-conditioned training directions\n")
+
+  # Rescaling both designs leaves the rank, angle and risk unchanged.
+  # With two retained modes and k=1, the upper bound is exact.
+  for (unit in c(1, 1e-160, 1e160)) {
+    writeLines(c("Flow,Current", paste0(2 * unit, ",0"), paste0("0,", unit)), "scaled.csv")
+    writeLines(c("Flow,Current", paste(2 * unit, unit, sep = ",")), "scaled holdout.csv")
+    scaled <- report("scaled.csv", "scaled holdout.csv")
+    close_to(scaled[c("retained_rank", measures)], c(2, atan(0.5) * 180 / pi, 2, 2))
+  }
+  writeLines(c("Flow,Current", "0,0"), "zero holdout.csv")
+  zero <- report("scaled.csv", "zero holdout.csv")
+  stopifnot(is.na(zero[["max_angle_degrees"]]), all(zero[risk_fields] == 0))
+  writeLines(c("Flow,Current", "2e140,1e140"), "mixed units.csv")
+  mixed <- report("scaled.csv", "mixed units.csv", variance = "1e308")
+  close_to(mixed[risk_fields] / 2e268, c(1, 1))
+  cat("PASS shift handles small and large common units and an all-zero holdout\n")
 
   tied_design <- diag(c(4, 3, 2, 1))
   tied <- diag(c(4, 3, 3, 1))
@@ -89,6 +133,14 @@ run_tests <- function() {
   stopifnot(identical(report(holdout = "clean.csv"), report(holdout = "export.csv")))
   cat("PASS shift accepts BOM, CRLF, blank lines, reordered headings and quoted thousands\n")
 
+  # Three-row groups cross the parser's batch boundary.
+  plain_rows <- c(" +.3e1, +1., -0e-400 ", "", "6,4,+2.25E+3", "10,7,-8e3")
+  quoted_rows <- c('1,"0",3', '4,"2,250",6', '7,"-8,000",10')
+  writeLines(c(" Pressure,flow,Current", rep(plain_rows, 1366L)), "plain.csv")
+  writeLines(c("Flow,Current,Pressure", rep(quoted_rows, 1366L)), "quoted.csv")
+  stopifnot(identical(report(holdout = "plain.csv"), report(holdout = "quoted.csv")))
+  cat("PASS shift reads the same values from plain and quoted numeric exports\n")
+
   writeLines(c("", "FLOW,Pressure", "1,3"), "missing.csv")
   expect_error('missing.csv.*line 2, column.*Current.*missing', holdout = "missing.csv")
   writeLines(c("Flow,Current,Pressure", "1,2,3", "", "4,5"), "short.csv")
@@ -102,7 +154,20 @@ run_tests <- function() {
   writeLines(c("Flow,Current,flow", "1,2,3"), "duplicate.csv")
   expect_error('duplicate.csv.*line 1, column 3.*duplicate', holdout = "duplicate.csv")
   writeLines(c("Flow,Current,Pressure,Extra", "1,2,3,4"), "extra.csv")
-  expect_error('extra.csv.*line 1, column 4.*Extra.*unexpected', holdout = "extra.csv")
+  expect_error('extra.csv.*line 1, column 4.*Extra.*unexpected.*remove', holdout = "extra.csv")
+  writeLines(c("Flow,Current,Pressure,Lot", "1,2,3,A41"), "lot.csv")
+  expect_error('lot.csv.*line 2, column 4.*Lot.*decimal.*remove.*metadata', training = "lot.csv")
+  writeLines(c("Flow,Current,Pressure", "1,2,3", "", "4, ,6", "7,8"), "empty.csv")
+  expect_error('empty.csv.*line 4, column 2.*Current.*missing.*supply', holdout = "empty.csv")
+  writeLines(c("Flow,Current,Pressure", "1,2,3", '4,"N/A",6', '7,"8"oops,9'), "na.csv")
+  expect_error('na.csv.*line 3, column 2.*Current.*missing.*supply', holdout = "na.csv")
+  writeLines(c("Flow,Current,Pressure", "1,-1e-400,3"), "underflow.csv")
+  expect_error('underflow.csv.*line 2, column 2.*Current.*too small.*unit', holdout = "underflow.csv")
+  writeLines(c("Flow,Current,Pressure", '1,"0,001e-400",3'), "grouped underflow.csv")
+  expect_error('line 2, column 2.*Current.*too small', holdout = "grouped underflow.csv")
+  writeBin(c(charToRaw('Flow,Current,Pressure\n"1,024",2,'), as.raw(0xff), charToRaw("\n")),
+           "encoding.csv")
+  expect_error('encoding.csv.*line 2, column 3.*invalid UTF-8.*re-export', holdout = "encoding.csv")
   expect_error('k must be an integer.*retained rank', k = "2")
   cat("PASS shift rejects invalid data with line and column diagnostics\n")
 }

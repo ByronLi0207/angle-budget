@@ -8,9 +8,17 @@ leading_gap <- function(values, k, dimension) {
   values[k] - values[k + 1L] > dimension * .Machine$double.eps * values[1L]
 }
 
-assess_shift <- function(training, holdout, k, noise_variance) {
+assess_shift_in_units <- function(training, holdout, k, noise_variance) {
   design <- design_spectrum(training, noise_variance)
-  check_subspace_rank(design, k)
+  max_k <- design$rank %/% 2L
+  if (max_k < 1L) {
+    stop("retained rank is ", design$rank,
+         ". Supply training features with at least two independent directions.", call. = FALSE)
+  }
+  if (k > max_k) {
+    stop("k must be an integer with 2 * k <= retained rank. The retained rank is ",
+         design$rank, ". Use k <= ", max_k, ".", call. = FALSE)
+  }
 
   # Null-space coordinates contribute zero to the estimator's noise risk.
   projected <- (holdout %*% design$v) / sqrt(nrow(holdout))
@@ -34,8 +42,25 @@ assess_shift <- function(training, holdout, k, noise_variance) {
     degrees <- max(principal_angles(reference, spectrum$v))
   }
 
-  noise_sd <- sqrt(noise_variance) / design$singular_values
-  empirical <- scaled_sum_squares(sweep(projected, 2L, noise_sd, "*"))
+  entries <- NULL
+  if (noise_variance > 0 && needs_refinement(design$singular_values)) {
+    # A refined solve against the original rows preserves cancellations
+    # that are otherwise lost when projecting onto weak singular vectors.
+    entries <- tryCatch(
+      if (!is.null(design$square_design)) {
+        pivoted_solve(t(design$square_design), t(holdout), refine = TRUE)
+      } else if (!is.null(design$rectangular_design)) {
+        rectangular_risk_entries(design$rectangular_design, t(holdout))
+      },
+      error = function(error) NULL
+    )
+  }
+  noise_sd <- sqrt(noise_variance)
+  empirical <- if (!is.null(entries) && all(is.finite(entries))) {
+    scaled_sum_squares(entries * noise_sd, nrow(holdout))
+  } else {
+    scaled_sum_squares(sweep(projected, 2L, noise_sd / design$singular_values, "*"))
+  }
   scalar_in_range(empirical, "empirical noise risk", 0)
   upper <- angle_risk(terms, if (is.na(degrees)) 90 else degrees)
   # Keep the reported upper bound above the direct result at roundoff ties.
@@ -43,12 +68,51 @@ assess_shift <- function(training, holdout, k, noise_variance) {
     empirical_noise_risk_upper = max(empirical, upper))
 }
 
+assess_shift <- function(training, holdout, k, noise_variance) {
+  original <- tryCatch(assess_shift_in_units(training, holdout, k, noise_variance),
+                       error = identity)
+  if (!inherits(original, "error")) return(original)
+  if (!grepl("floating-point range|rank_tolerance|projected holdout features",
+             conditionMessage(original))) stop(original)
+
+  # A shared change of units leaves the angle and risk invariant. Retry
+  # with an exact power-of-two scale when intermediate values go out of range.
+  magnitude <- max(max(training), -min(training), max(holdout), -min(holdout))
+  small <- sqrt(.Machine$double.xmin) / .Machine$double.eps
+  if (magnitude == 0 || (magnitude >= small && magnitude <= 1 / small)) stop(original)
+  unit <- 2^min(.Machine$double.max.exp - 1L, floor(log2(magnitude)))
+  scaled_training <- training / unit
+  scaled_holdout <- holdout / unit
+  if (unit > 1 && (!all(scaled_training * unit == training) ||
+                  !all(scaled_holdout * unit == holdout))) stop(original)
+  tryCatch(assess_shift_in_units(scaled_training, scaled_holdout, k, noise_variance),
+           error = function(error) stop(original))
+}
+
 main <- function(args) {
   if (length(args) < 3L || length(args) > 4L) {
-    stop("usage: Rscript assess-shift.R TRAIN.csv HOLDOUT.csv K [NOISE_VARIANCE]", call. = FALSE)
+    stop("usage: Rscript --vanilla scripts/assess-shift.R TRAIN.csv HOLDOUT.csv K [NOISE_VARIANCE]",
+         call. = FALSE)
   }
   k <- suppressWarnings(as.numeric(args[3L]))
-  noise_variance <- if (length(args) == 4L) suppressWarnings(as.numeric(args[4L])) else 1
+  if (!is.finite(k) || k < 1 || k != floor(k)) {
+    stop("third argument k must be a positive integer. Received ",
+         encodeString(args[3L], quote = "'"), call. = FALSE)
+  }
+  noise_variance <- 1
+  if (length(args) == 4L) {
+    variance_text <- trimws(args[4L], whitespace = "[[:space:]]")
+    noise_variance <- suppressWarnings(as.numeric(variance_text))
+    if (!is.finite(noise_variance) || noise_variance < 0) {
+      stop("fourth argument (noise variance) must be a finite nonnegative number. Received ",
+           encodeString(args[4L], quote = "'"), call. = FALSE)
+    }
+    if (noise_variance == 0 && nonzero_numeric_literal(variance_text)) {
+      stop("fourth argument (noise variance) is too small to represent. ",
+           "Use 0 for zero noise or a representable variance.",
+           call. = FALSE)
+    }
+  }
   training <- read_feature_csv(args[1L])
   holdout <- read_feature_csv(args[2L], expected = colnames(training))
   result <- c(training_rows = nrow(training), holdout_rows = nrow(holdout),
