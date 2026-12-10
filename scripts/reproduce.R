@@ -1,5 +1,9 @@
 # All observations, test covariates, and noise here are generated from Gaussian
 # distributions. There are no input downloads or third-party data.
+output_dir <- commandArgs(trailingOnly = TRUE)
+if (length(output_dir) != 1L || !dir.exists(output_dir)) {
+  stop("Supply an existing output directory. Run make reproduce to create it.", call. = FALSE)
+}
 source("R/angle-budget.R")
 RNGkind("Mersenne-Twister", "Inversion", "Rejection")
 
@@ -322,7 +326,7 @@ write_result <- function(table, name) {
   printable <- lapply(table, function(column) {
     if (is.numeric(column)) sprintf("%.17g", column) else column
   })
-  write.csv(as.data.frame(printable), file.path("validation", name),
+  write.csv(as.data.frame(printable), file.path(output_dir, name),
             row.names = FALSE, quote = FALSE)
 }
 write_result(width_table, "widths.csv")
@@ -367,39 +371,35 @@ writeLines(c(
   paste0('  "repeated": ', json_array(repeated), ","),
   paste0('  "checks": ', json_object(checks)),
   "};"
-), "docs/data.js")
+), file.path(output_dir, "data.js"))
 
-report <- capture.output({
-  cat("Fixed-design excess prediction risk\n")
-  cat(sprintf("R %s | base packages | Gaussian seed %d\n", getRversion(), seed))
-  cat(sprintf("n=%d | widths=%d to %d | leading test rank=%d | eigenvalue floor=%g\n",
-              n, min(widths), max(widths), k, default_floor))
-  cat(sprintf("At p=n: aligned %.8f | risk at 5 degrees %.8f | doubling angle %.8f degrees\n",
-              focal$aligned, focal$risk_5, focal$doubling_deg))
-  cat(sprintf("At p=n: isotropic %.8f | isotropic crossing %.8f degrees | 5-degree multiplier %.8f\n",
-              focal$isotropic, focal$isotropic_deg, focal$multiplier_5))
-  cat(sprintf("At p=n: test eigenvalues %.8f (x%d), %.8f (x%d) | design condition number %.8f\n",
-              focal$high, k, focal$low, n - k, focal$condition))
-  cat(sprintf("At p=n: %.0f%% of %d independent designs have a doubling angle no greater\n",
-              focal$design_percentile, repetitions))
-  cat(sprintf("Exact 95%% binomial interval for that share: %.2f%% to %.2f%%\n",
-              focal$design_percentile_lo, focal$design_percentile_hi))
-  cat(sprintf("Maximum relative error against Gram solves: %.6g\n", checks[["maxGramRelative"]]))
-  cat(sprintf("Maximum relative error against direct factor trace: %.6g\n", checks[["maxDirectRelative"]]))
-  cat(sprintf("Maximum absolute deviation of test eigenvalues: %.6g\n", checks[["maxSpectrumAbsolute"]]))
-  cat(sprintf("Maximum interpolation residual: %.6g\n", checks[["maxFitAbsolute"]]))
-  cat(sprintf("%d random admissible subspaces inside exact envelopes\n", checks[["feasibleCount"]]))
-  cat(sprintf("All %d Monte Carlo scenarios (%d pairs each): maximum |error|/MCSE %.6g\n",
-              nrow(monte_carlo), monte_carlo_reps, checks[["maxMonteCarloZ"]]))
-  cat(sprintf("Historical pilot angles (p10, median, p90): %s degrees\n",
-              paste(sprintf("%.4f", pilot_percentiles), collapse = ", ")))
-  cat(sprintf("Dedicated repeated-design seeds (sizes 32, 48, 96): %s\n",
-              paste(repeat_seeds, collapse = ", ")))
-  cat(sprintf("At p=n: %.0f%% of %d independent designs have worst-at-5-degree risk no greater\n",
-              focal$risk_5_percentile, repetitions))
-  cat(sprintf("%d full-budget random weak frames per width | %d browser fixtures\n",
-              random_draws, nrow(fixtures)))
-  cat("All R validation assertions passed.\n")
-})
-writeLines(report, "validation/run-summary.txt")
-cat(report, sep = "\n")
+cat("Fixed-design excess prediction risk\n")
+cat(sprintf("R %s | base packages | Gaussian seed %d\n", getRversion(), seed))
+cat(sprintf("n=%d | widths=%d to %d | leading test rank=%d | eigenvalue floor=%g\n",
+            n, min(widths), max(widths), k, default_floor))
+cat(sprintf("At p=n: aligned %.8f | risk at 5 degrees %.8f | doubling angle %.8f degrees\n",
+            focal$aligned, focal$risk_5, focal$doubling_deg))
+cat(sprintf("At p=n: isotropic %.8f | isotropic crossing %.8f degrees | 5-degree multiplier %.8f\n",
+            focal$isotropic, focal$isotropic_deg, focal$multiplier_5))
+cat(sprintf("At p=n: test eigenvalues %.8f (x%d), %.8f (x%d) | design condition number %.8f\n",
+            focal$high, k, focal$low, n - k, focal$condition))
+cat(sprintf("At p=n: %.0f%% of %d independent designs have a doubling angle no greater\n",
+            focal$design_percentile, repetitions))
+cat(sprintf("Exact 95%% binomial interval for that share: %.2f%% to %.2f%%\n",
+            focal$design_percentile_lo, focal$design_percentile_hi))
+cat(sprintf("Maximum relative error against Gram solves: %.6g\n", checks[["maxGramRelative"]]))
+cat(sprintf("Maximum relative error against direct factor trace: %.6g\n", checks[["maxDirectRelative"]]))
+cat(sprintf("Maximum absolute deviation of test eigenvalues: %.6g\n", checks[["maxSpectrumAbsolute"]]))
+cat(sprintf("Maximum interpolation residual: %.6g\n", checks[["maxFitAbsolute"]]))
+cat(sprintf("%d random admissible subspaces inside exact envelopes\n", checks[["feasibleCount"]]))
+cat(sprintf("All %d Monte Carlo scenarios (%d pairs each): maximum |error|/MCSE %.6g\n",
+            nrow(monte_carlo), monte_carlo_reps, checks[["maxMonteCarloZ"]]))
+cat(sprintf("Historical pilot angles (p10, median, p90): %s degrees\n",
+            paste(sprintf("%.4f", pilot_percentiles), collapse = ", ")))
+cat(sprintf("Dedicated repeated-design seeds (sizes 32, 48, 96): %s\n",
+            paste(repeat_seeds, collapse = ", ")))
+cat(sprintf("At p=n: %.0f%% of %d independent designs have worst-at-5-degree risk no greater\n",
+            focal$risk_5_percentile, repetitions))
+cat(sprintf("%d full-budget random weak frames per width | %d browser fixtures\n",
+            random_draws, nrow(fixtures)))
+cat("All R validation assertions passed.\n")

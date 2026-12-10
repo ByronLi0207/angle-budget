@@ -1,5 +1,8 @@
 # Generate independent target-domain examples and validate the local bound.
-# Run from the repository root: Rscript --vanilla scripts/target-case.R
+output_dir <- commandArgs(trailingOnly = TRUE)
+if (length(output_dir) != 1L || !dir.exists(output_dir)) {
+  stop("Supply an existing output directory. Run make reproduce to create it.", call. = FALSE)
+}
 source("R/angle-budget.R")
 source("R/target-screen.R")
 source("R/reference-budget.R")
@@ -312,10 +315,10 @@ local_checks <- lapply(c(0, 0.002, 0.02, 0.2, 2, 10, 30, 60, 90), function(degre
 })
 local_checks <- do.call(rbind, local_checks)
 stopifnot(abs(local_checks$candidate_secant_per_radian[2L] / slope - 1) < 0.001)
-write.csv(decisions, "validation/target-case.csv", row.names = FALSE)
-write.csv(local_checks, "validation/off-axis.csv", row.names = FALSE)
-write.csv(boundary, "validation/target-boundary.csv", row.names = FALSE)
-write.csv(signals, "validation/target-signal.csv", row.names = FALSE)
+write.csv(decisions, file.path(output_dir, "target-case.csv"), row.names = FALSE)
+write.csv(local_checks, file.path(output_dir, "off-axis.csv"), row.names = FALSE)
+write.csv(boundary, file.path(output_dir, "target-boundary.csv"), row.names = FALSE)
+write.csv(signals, file.path(output_dir, "target-signal.csv"), row.names = FALSE)
 
 for (i in seq_len(nrow(decisions))) {
   s <- decisions[i, ]

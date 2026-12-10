@@ -13,7 +13,8 @@ assess_shift_in_units <- function(training, holdout, k, noise_variance) {
   max_k <- design$rank %/% 2L
   if (max_k < 1L) {
     stop("retained rank is ", design$rank,
-         ". Supply training features with at least two independent directions.", call. = FALSE)
+         ". The angle calculation needs at least two independent directions after the singular-value cutoff.",
+         call. = FALSE)
   }
   if (k > max_k) {
     stop("k must be an integer with 2 * k <= retained rank. The retained rank is ",
@@ -90,9 +91,38 @@ assess_shift <- function(training, holdout, k, noise_variance) {
 }
 
 main <- function(args) {
+  command <- "Rscript --vanilla scripts/assess-shift.R"
+  usage <- paste(command, "TRAIN.csv HOLDOUT.csv K [NOISE_VARIANCE] [--details]")
+  if (any(args %in% c("-h", "--help"))) {
+    writeLines(c(
+      "Estimate prediction variance from training noise on holdout features.",
+      "",
+      paste("Usage:", usage),
+      paste("Example:", command, "examples/line-training.csv examples/line-holdout.csv 1"),
+      "",
+      "Supply the actual numeric design matrices as UTF-8 CSVs with headers.",
+      "Use the units, centering, scaling and encoding from training in both files,",
+      "and include the intercept column if the model uses one.",
+      "",
+      "This calculation uses minimum-norm least squares with the default",
+      "singular-value cutoff. Ridge and a different cutoff can give different risk.",
+      "Use K = 1 to compare the strongest direction in each file. Use a larger K",
+      "to compare more leading directions.",
+      "K must be a positive integer and 2 * K cannot exceed the retained rank.",
+      "",
+      "NOISE_VARIANCE is finite and nonnegative (default 1) in squared response",
+      "units. Training noise is assumed independent with common variance.",
+      "The angle is measured in the retained training space. The upper bound",
+      "covers the training-noise risk for the observed holdout second moment.",
+      "",
+      "Use --details for key=value diagnostics. See README.md for limits."
+    ))
+    return(invisible(NULL))
+  }
+  details <- "--details" %in% args
+  args <- args[args != "--details"]
   if (length(args) < 3L || length(args) > 4L) {
-    stop("usage: Rscript --vanilla scripts/assess-shift.R TRAIN.csv HOLDOUT.csv K [NOISE_VARIANCE]",
-         call. = FALSE)
+    stop("usage: ", usage, ". Run with --help for an example.", call. = FALSE)
   }
   k <- suppressWarnings(as.numeric(args[3L]))
   if (!is.finite(k) || k < 1 || k != floor(k)) {
@@ -118,7 +148,24 @@ main <- function(args) {
   result <- c(training_rows = nrow(training), holdout_rows = nrow(holdout),
               features = ncol(training), leading_directions = k, noise_variance = noise_variance,
               assess_shift(training, holdout, k, noise_variance))
-  cat(sprintf("%s=%.12g\n", names(result), result), sep = "")
+  if (details) {
+    cat(sprintf("%s=%.12g\n", names(result), result), sep = "")
+    return(invisible(NULL))
+  }
+  degrees <- result[["max_angle_degrees"]]
+  angle <- if (is.na(degrees)) {
+    paste("The leading directions are unresolved in the retained training space.",
+          "The bound allows up to 90 degrees.")
+  } else {
+    sprintf("The largest angle between leading directions in the retained training space is %.12g degrees.",
+            degrees)
+  }
+  cat(sprintf("Average prediction variance from training noise is %.12g on these holdout rows (squared response units).",
+              result[["empirical_noise_risk"]]),
+      sprintf("The upper bound for that training-noise contribution on these rows is %.12g in squared response units.",
+              result[["empirical_noise_risk_upper"]]),
+      angle,
+      "See README.md for how to interpret these results. Use --details for all fields.", sep = "\n")
 }
 
 tryCatch(main(commandArgs(trailingOnly = TRUE)), error = function(error) {

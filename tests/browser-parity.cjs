@@ -1,15 +1,15 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { readFileSync, writeFileSync } = require('node:fs');
+const { readFileSync } = require('node:fs');
 const path = require('node:path');
-const { riskTerms, riskAt, crossingAngle } = require('../docs/risk.js');
+const { riskTerms, riskAt, crossingAngle, targetCrossing, doublingProfile } = require('../docs/risk.js');
 require('../docs/data.js');
 
 const data = globalThis.AngleBudgetData;
 const rowsByWidth = new Map(data.designs.map(row => [row.p, row]));
-const filePath = name => path.join(__dirname, '../validation', name);
-const [header, ...lines] = readFileSync(filePath('browser-fixtures.csv'), 'utf8')
+const fixturePath = path.join(__dirname, '../validation/browser-fixtures.csv');
+const [header, ...lines] = readFileSync(fixturePath, 'utf8')
   .trim().split(/\r?\n/);
 const columns = header.split(',');
 const cases = lines.map(line => Object.fromEntries(line.split(',').map((value, index) =>
@@ -65,12 +65,43 @@ assert.equal(flat.gain, 0);
 assert.equal(riskAt(flat, 90), focal.total);
 assert.equal(crossingAngle(flat, 2 * flat.aligned), null);
 
+const explorerCap = 24;
+const defaultProfile = doublingProfile(defaultTerms, explorerCap);
+assert.ok(Math.abs(defaultProfile.endDegrees - data.focal.doubling_deg) < 1e-10);
+assert.ok(Math.abs(defaultProfile.values[0].risk - data.focal.aligned) < 1e-10);
+assert.ok(Math.abs(defaultProfile.values.at(-1).risk - 2 * data.focal.aligned) < 1e-9);
+const higherFloorProfile = doublingProfile(riskTerms(focal, data.k, 0.02), explorerCap);
+assert.ok(higherFloorProfile.doubling > data.focal.doubling_deg);
+assert.equal(higherFloorProfile.endDegrees, higherFloorProfile.doubling);
+const beyondCapTerms = riskTerms(focal, data.k, 0.8);
+const cappedProfile = doublingProfile(beyondCapTerms, explorerCap);
+assert.ok(cappedProfile.doubling > explorerCap);
+assert.equal(cappedProfile.endDegrees, explorerCap);
+const flatProfile = doublingProfile(flat, explorerCap);
+assert.equal(flatProfile.doubling, null);
+assert.equal(flatProfile.endDegrees, explorerCap);
+assert.ok(flatProfile.values.every(point => point.risk === flatProfile.values[0].risk));
+
+for (const multiplier of [0, 0.5, 1]) {
+  assert.deepEqual(targetCrossing(defaultTerms, multiplier, explorerCap), {
+    kind: 'baseline', target: multiplier * defaultTerms.aligned, degrees: 0,
+  });
+}
+const beyondCap = targetCrossing(beyondCapTerms, 2, explorerCap);
+assert.equal(beyondCap.kind, 'beyond-cap');
+assert.equal(beyondCap.degrees, null);
+assert.ok(beyondCap.fullRangeAngle > explorerCap);
+assert.equal(targetCrossing(flat, 2, explorerCap).kind, 'unreachable');
+assert.equal(targetCrossing(defaultTerms, 2, explorerCap).kind, 'reachable');
+assert.equal(targetCrossing(defaultTerms, -1, explorerCap).kind, 'invalid');
+assert.equal(targetCrossing(defaultTerms, NaN, explorerCap).kind, 'invalid');
+
 const report = [
   `Static browser kernel vs base R: ${cases.length} fixtures passed.`,
   inverseCounts,
   `Maximum relative risk error: ${maxRiskError.toExponential(6)}.`,
   `Maximum absolute angle error: ${maxAngleError.toExponential(6)} degrees.`,
   'Focal values, exact cap equality, zero cap, and flat spectrum passed.',
+  'Doubling profiles and target states passed.',
 ].join('\n') + '\n';
-if (process.argv.includes('--report')) writeFileSync(filePath('browser-parity.txt'), report);
 process.stdout.write(report);

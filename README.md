@@ -1,57 +1,41 @@
 # angle-budget
 
-How much worse can a linear model's predictions get when the directions that matter at test time are slightly rotated away from the ones in the training data?
+If you use minimum-norm linear regression, this tool shows how much training noise affects predictions on a new batch and how a change in the main feature directions can raise that variance.
 
-For a fixed training design, this code gives the exact worst case of the noise part of the prediction risk when the leading test directions may rotate by up to a chosen angle. It also gives the angle at which the risk reaches a level you name, for example twice the aligned risk. Near interpolation that angle can be well under one degree.
+## Assessing a held-out feature file
 
-Install R, then clone the repository and start R from its root folder.
+Install R and run these commands from a terminal.
 
 ```sh
 git clone https://github.com/ByronLi0207/angle-budget
 cd angle-budget
-R --vanilla
+Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1
 ```
 
-Run this example in R.
-
-```r
-source("R/angle-budget.R")
-
-x <- diag(c(4, 2, 1, 0.5))                  # training design
-fit <- design_spectrum(x)
-terms <- risk_components(fit, k = 1, low = 0.02)
-
-terms$aligned                                # 0.35125  risk when test and training directions agree
-angle_risk(terms, degrees = 5)               # 0.4684962  worst case within 5 degrees
-crossing_angle(terms, target = 2 * terms$aligned)   # 8.67638  degrees at which the risk has doubled
+```text
+Average prediction variance from training noise is 0.381136960095 on these holdout rows (squared response units).
+The upper bound for that training-noise contribution on these rows is 1.19326712004 in squared response units.
+The largest angle between leading directions in the retained training space is 47.1960163095 degrees.
+See README.md for how to interpret these results. Use --details for all fields.
 ```
 
-Enter `q("no")` to return to the shell in the repository root.
+In the white-wine comparison of the UCI Wine Quality study, the angle rule deferred all 1,200 fits. The direct rule cleared 160, of which 25 exceeded the limit on holdout. These counts are descriptive. The study reused records across partitions and assumed unit training-noise variance. [Study setup and results](validation/README.md#measured-covariate-shift)
 
-`k` is the number of leading test directions that carry most of the variance and `low` is the variance of the others. Angles are in degrees. `crossing_angle()` returns `NA` if the target cannot be reached.
+## Options and limits
 
-![Worst-case risk under a 5-degree rotation, by model width, with the risk curve near the interpolation threshold.](validation/width-risk.png)
+- Use the actual numeric design matrices from the model. Apply the training units, centering, scaling and encoding to both files, and include the same intercept column if the model used one.
+- Use UTF-8 CSVs with headers and one record per line. Column names must match after trimming spaces and ignoring case, and can be in a different order. Resolve missing values, remove metadata and quote numbers with thousands separators, such as `"1,024.5"`.
+- The third argument, `k`, is the positive integer number of leading directions to compare. Start with `1` for one main direction. The tool needs at least `2 * k` singular directions above its default SVD cutoff.
+- The fourth argument is the training-noise variance in squared response units. It must be finite and nonnegative and defaults to `1`. The calculation assumes independent training errors with the same variance.
+- The tool uses the minimum-norm fit with its default singular-value cutoff. Ridge and fits using a different cutoff can have different risks.
+- The angle covers the retained training space. It can be zero even when features shift outside that space. When the leading directions are unresolved, the bound allows angles up to 90 degrees.
+- Both risk values are in squared response units. The upper value uses a two-level spectrum to bound the training-noise contribution for the supplied holdout second moment. Decisions about future batches and total prediction error need measured prediction errors.
+- `--help` or `-h` prints usage to standard output and exits with status 0. Invalid arguments or data exit with status 1.
 
-In the Gaussian design of the figure, a tilt of about 0.54 degrees doubles the risk at the interpolation threshold, and 5 degrees raises it from 4.22 to 359.73.
-
-## Using the code
-
-The functions use base R. Source `R/angle-budget.R` before either of the other files.
-
-| File | What it has |
-| --- | --- |
-| `R/angle-budget.R` | the risk under rotation and the crossing angle, as above |
-| `R/reference-budget.R` | risk bounds for rotations around a reference set of directions |
-| `R/target-screen.R` | an upper bound on the risk estimated from unlabeled target features |
-
-Open [docs/index.html](docs/index.html) from the cloned folder in a browser. Change the angle and test eigenvalue floor, or compare risk across model widths.
-
-## Assessing a held-out feature file
-
-Pass two UTF-8 CSVs with a header and one record per line. Use the same model-ready numeric feature columns in both files. Holdout headers can differ in order, case and surrounding spaces. Remove metadata columns, resolve missing feature values and quote numbers with thousands separators, such as `"1,024.5"`.
+Use `--details` for the original key-value diagnostics.
 
 ```sh
-Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1
+Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1 --details
 ```
 
 ```text
@@ -66,23 +50,42 @@ empirical_noise_risk=0.381136960095
 empirical_noise_risk_upper=1.19326712004
 ```
 
-The third argument is `k`, a positive integer with `2 * k <= retained_rank`. An optional fourth argument sets the training-noise variance to a finite nonnegative value (default `1`).
-The angle is measured in the retained training space and is `NA` at a tied leading cutoff. The two-level upper bound applies to training-noise risk on the supplied holdout second moment.
+## Formula demo and R functions
 
-## Limits
+Open [docs/index.html](docs/index.html) from the cloned folder in a browser for a local formula demo with built-in Gaussian designs. Change the angle and test eigenvalue floor or compare risk across model widths.
 
-- The result is for the noise term of the risk with a fixed training design and fixed test eigenvalues. Bias from a misspecified model is separate.
-- It is a worst case over rotations within the angle. A typical rotation of the same size does less harm.
-- The angle limit has to come from somewhere. The repository shows one way to choose it from data, on the UCI wine quality data.
+The R functions can also find the worst-case training-noise risk at a chosen angle and the angle that reaches a risk target. Start R from the repository root with `R --vanilla`.
 
-The method, the proofs and the validation runs are in [docs/results.md](docs/results.md) and [paper/technical-note.md](paper/technical-note.md).
+```r
+source("R/angle-budget.R")
 
-## Tests
+x <- diag(c(4, 2, 1, 0.5))
+fit <- design_spectrum(x)
+terms <- risk_components(fit, k = 1, low = 0.02)
+
+terms$aligned
+angle_risk(terms, degrees = 5)
+crossing_angle(terms, target = 2 * terms$aligned)
+```
+
+Here `low` sets the variance in the other test directions. `crossing_angle()` returns `NA` if the target cannot be reached. The envelope holds the test eigenvalues fixed while rotating the test directions.
+
+| File | What it has |
+| --- | --- |
+| `R/angle-budget.R` | Risk under rotation and the crossing angle |
+| `R/reference-budget.R` | Risk bounds around a reference set of directions |
+| `R/target-screen.R` | Risk bounds estimated from unlabeled target features |
+
+See the [method and results](docs/results.md) for the exploratory figure and its comparison across designs. The [technical note](paper/technical-note.md) has the proofs.
+
+## Tests and reproduction
 
 ```sh
 make test
 ```
 
-This needs R, Node.js and Make. MIT license. The wine data have their own terms in [data/README.md](data/README.md).
+Tests need R, Node.js and Make. Run `make reproduce` to regenerate the research outputs under `build/`. [Reproduction instructions](validation/DATA.md)
+
+The code is MIT licensed. UCI Wine Quality data (DOI `10.24432/C56S3T`) are licensed CC BY 4.0. [Data source, citation and license](data/README.md)
 
 Developed with AI coding assistants under the author's direction.

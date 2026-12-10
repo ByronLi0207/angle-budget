@@ -1,9 +1,13 @@
-# Draw the validation and portfolio figures from the generated tables.
+# Draw the validation figures from the generated tables.
+output_dir <- commandArgs(trailingOnly = TRUE)
+if (length(output_dir) != 1L || !dir.exists(output_dir)) {
+  stop("Supply an existing output directory. Run make reproduce to create it.", call. = FALSE)
+}
 source("scripts/figure-style.R")
 
-widths <- read.csv("validation/widths.csv")
-focal <- read.csv("validation/focal.csv")
-repeated <- read.csv("validation/repeated-designs.csv")
+widths <- read.csv(file.path(output_dir, "widths.csv"))
+focal <- read.csv(file.path(output_dir, "focal.csv"))
+repeated <- read.csv(file.path(output_dir, "repeated-designs.csv"))
 stopifnot(nrow(focal) == 1L)
 
 # Compute the local curve used in the width plot inset.
@@ -17,7 +21,7 @@ x_ticks <- seq(.5, 2, by = .25)
 y_ticks <- 10^(-1:3)
 y_labels <- c("0.1", "1", "10", "100", "1,000")
 
-begin_figure("validation/width-risk.png",
+begin_figure(file.path(output_dir, "width-risk.png"),
   sprintf("About %.2f° of tilt can double noise risk in this design.", focal$doubling_deg),
   sprintf("Risk across widths at a 5° cap, with the local doubling curve at p = n = %d", focal$n),
   "Main axis uses log risk. The inset uses linear risk. The isotropic reference has a separate test spectrum.",
@@ -60,7 +64,7 @@ mtext("Doubling at p = n", side = 3, line = .12, adj = 0, cex = 1.04,
 invisible(dev.off())
 
 anchor <- widths[widths$p == widths$n, ]
-begin_figure("validation/direction-risk.png",
+begin_figure(file.path(output_dir, "direction-risk.png"),
   sprintf("At 5°, worst-case risk was %.2f\nand the random median was %.2f.",
           anchor$risk_5, anchor$random_5_p50),
   sprintf("Conditional prediction-noise risk on a log scale, Gaussian design with n = %d", focal$n),
@@ -82,7 +86,7 @@ invisible(dev.off())
 
 focus <- repeated[repeated$n == focal$n & repeated$low %in% c(.002, .02, .1), ]
 focus <- focus[order(focus$low), ]
-begin_figure("validation/repeated-thresholds.png",
+begin_figure(file.path(output_dir, "repeated-thresholds.png"),
   sprintf("The median doubling angle rose from %.2f° to %.2f°.",
           focus$median_deg[1L], tail(focus$median_deg, 1L)),
   sprintf("Median and 10th–90th percentiles across %d square Gaussian designs (n = %d)",

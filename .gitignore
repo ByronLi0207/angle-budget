@@ -2,7 +2,4 @@
 .RData
 .Rproj.user/
 .DS_Store
-.venv/
-.uv-cache/
-.mpl-cache/
-__pycache__/
+/build/

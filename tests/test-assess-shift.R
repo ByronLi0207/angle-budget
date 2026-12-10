@@ -1,7 +1,7 @@
 run_tests <- function() {
   script <- normalizePath("scripts/assess-shift.R", mustWork = TRUE)
   rscript <- file.path(R.home("bin"), "Rscript")
-  work <- tempfile("shift test ", tmpdir = getwd())
+  work <- tempfile("shift test ")
   dir.create(work)
   original_dir <- getwd()
   setwd(work)
@@ -13,12 +13,16 @@ run_tests <- function() {
   write_csv <- function(features, path) {
     write.table(features, path, sep = ",", row.names = FALSE)
   }
-  invoke <- function(training = "train.csv", holdout = "holdout.csv", k = "1", variance = NULL) {
-    suppressWarnings(system2(rscript, shQuote(c("--vanilla", script, training, holdout, k, variance)),
-                             stdout = TRUE, stderr = TRUE))
+  run_cli <- function(args, stderr = TRUE) {
+    suppressWarnings(system2(rscript, shQuote(c("--vanilla", script, args)),
+                             stdout = TRUE, stderr = stderr))
+  }
+  invoke <- function(training = "train.csv", holdout = "holdout.csv", k = "1", variance = NULL,
+                     flags = NULL) {
+    run_cli(c(training, holdout, k, variance, flags))
   }
   report <- function(...) {
-    output <- invoke(...)
+    output <- invoke(..., flags = "--details")
     if (!is.null(attr(output, "status"))) stop(paste(output, collapse = "\n"))
     fields <- strsplit(output, "=", fixed = TRUE)
     stopifnot(all(lengths(fields) == 2L))
@@ -34,6 +38,13 @@ run_tests <- function() {
     stopifnot(identical(attr(output, "status"), 1L), length(output) == 1L,
               grepl(pattern, output, ignore.case = TRUE))
   }
+
+  help <- run_cli("--help", stderr = "help-stderr.txt")
+  stopifnot(is.null(attr(help, "status")), length(readLines("help-stderr.txt")) == 0L,
+            any(grepl("TRAIN.csv HOLDOUT.csv K", help, fixed = TRUE)),
+            any(grepl("examples/line-holdout.csv", help, fixed = TRUE)),
+            identical(run_cli("-h"), help))
+  cat("PASS shift help exits successfully and prints usage and an example to stdout\n")
 
   x <- diag(c(4, 2, 1))
   theta <- pi / 6
@@ -62,6 +73,14 @@ run_tests <- function() {
   close_to(doubled[risk_fields], unname(2 * result[risk_fields]))
   cat("PASS shift angle and risk agree with least squares and a rotation sweep\n")
 
+  summary <- invoke()
+  stopifnot(is.null(attr(summary, "status")),
+            grepl(sprintf("%.12g", result[["empirical_noise_risk"]]), summary[1L], fixed = TRUE),
+            any(grepl(sprintf("%.12g", result[["empirical_noise_risk_upper"]]), summary, fixed = TRUE)),
+            any(grepl("README.md", summary, fixed = TRUE)))
+  stopifnot(identical(run_cli(c("--details", "train.csv", "holdout.csv", "1")),
+                      invoke(flags = "--details")))
+
   expect_error('usage: Rscript --vanilla scripts/assess-shift.R', k = NULL)
   expect_error('third argument k.*positive integer.*1.5', training = "absent.csv", k = "1.5")
   expect_error('fourth argument.*noise variance.*nonnegative.*-1', variance = "-1")
@@ -75,8 +94,12 @@ run_tests <- function() {
 
   expect_error('retained rank is 3.*use k <= 1', k = "2")
   write_csv(x * 0, "zero train.csv")
-  expect_error('retained rank is 0.*at least two independent directions',
+  expect_error('retained rank is 0.*angle calculation.*at least two independent directions',
                training = "zero train.csv")
+  writeLines(c("Flow", "1", "2", "3"), "single train.csv")
+  writeLines(c("Flow", "2", "4"), "single holdout.csv")
+  expect_error('retained rank is 1.*angle calculation.*at least two independent directions',
+               training = "single train.csv", holdout = "single holdout.csv")
   cat("PASS shift explains how to correct an insufficient retained rank\n")
 
   # The fourth feature carries target energy outside the retained training space.
@@ -124,6 +147,7 @@ run_tests <- function() {
   stopifnot(is.na(tie[["max_angle_degrees"]]))
   # At 90 degrees the upper bound puts the high levels in the two weakest directions.
   close_to(tie["empirical_noise_risk_upper"], sum(c(9, 9, 16, 16) / (4 * diag(tied_design)^2)))
+  stopifnot(any(grepl("90 degrees", invoke("tie train.csv", "tied.csv", k = "2"), fixed = TRUE)))
   cat("PASS shift reports a conservative bound for an unidentified leading plane\n")
 
   writeLines(c("Flow,Current,Pressure", "1,1024.5,3", "4,-2000,6", "7,8000,10"), "clean.csv")

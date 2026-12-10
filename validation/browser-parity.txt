@@ -1,5 +1,0 @@
-Static browser kernel vs base R: 1134 fixtures passed.
-Inverse fixture comparisons: 1281 reachable, 987 unreachable.
-Maximum relative risk error: 0.000000e+0.
-Maximum absolute angle error: 7.105427e-15 degrees.
-Focal values, exact cap equality, zero cap, and flat spectrum passed.

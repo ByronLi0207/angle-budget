@@ -1,6 +1,10 @@
 # Angle Budget: method and results
 
-Angle Budget gives the exact worst-case prediction-noise risk for a fixed training design when the leading test directions can rotate within a prescribed angle and the test eigenvalues stay fixed. In the illustrated Gaussian design, about **0.54°** of worst-case tilt doubles the aligned risk at interpolation, and **5°** raises it from **4.22 to 359.73**. Open the [interactive article](index.html) to change the angle or the spectrum and solve for the angle at a chosen risk threshold.
+Angle Budget gives the exact worst-case prediction-noise risk for a fixed training design when the leading test directions can rotate within a prescribed angle and the test eigenvalues stay fixed. Open the [local formula demo](index.html) from the cloned folder to change the angle or test spectrum.
+
+![Worst-case prediction-noise risk under a 5-degree rotation, by model width.](../validation/width-risk.png)
+
+In the exploratory 48-by-48 Gaussian design, a worst-case tilt of about 0.54° doubles the aligned risk, and a 5° cap raises it from 4.22 to 359.73. Across 100 independent designs of the same size at the same cap and test spectrum, the median worst-case risk was 34.77 (pointwise 95% interval 24.14–50.88). In that comparison, 86% were at or below 359.73. [Repeated-design results](../validation/README.md#repeated-designs-and-direction-sampling)
 
 ## Method
 
@@ -22,11 +26,11 @@ Here $R_0=\ell\operatorname{tr}M+(h-\ell)S_{\rm strong}$. The two sums use inver
 | Check | Observed result |
 | --- | --- |
 | Attaining rotations below, at and above interpolation | Maximum relative error against Gram solves was $2.66\times10^{-11}$ in [15 cases](../validation/paired-checks.csv). |
-| Feasible random rotations | All 360 stayed inside the exact envelope. See the [reproduction log](../validation/run-summary.txt). |
+| Feasible random rotations | All 360 stayed inside the exact envelope. See the [paired checks](../validation/paired-checks.csv). |
 | Conditional Monte Carlo | Nine scenarios used 50,000 independent training-noise and test-feature pairs each. The largest discrepancy was 2.56 Monte Carlo standard errors. See the [scenario table](../validation/monte-carlo.csv). |
-| Browser calculation | The JavaScript implementation is checked against independently generated R fixtures. See the [parity report](../validation/browser-parity.txt). |
+| Browser calculation | `make test` reports how the JavaScript implementation compares with the independently generated [R fixtures](../validation/browser-fixtures.csv). |
 
-In **100** additional square designs of the same size, doubling angles had 10th, 50th and 90th percentiles of **0.54°, 0.70° and 1.20°** at the default eigenvalue floor. The illustration comes from the exploratory run. In the independent comparison, **15%** of designs doubled by its angle (exact 95% binomial interval **8.6%–23.5%**). At the same **5°** cap, random rotation directions gave median risk **15.66** at interpolation, compared with the exact maximum of **359.73**. The fixed-spectrum comparison isolates the design-size effect. Across the independently seeded 48-row square designs, the median worst risk at a 5° cap was **34.77** (pointwise 95% interval **24.14–50.88**), and **86%** had worst risk no greater than the illustration’s **359.73**. [Repeated designs and random directions](../validation/README.md)
+In the independent square designs of the same size, doubling angles had 10th, 50th and 90th percentiles of 0.54°, 0.70° and 1.20° at the default eigenvalue floor. In that comparison, 15% of designs doubled by the exploratory design's angle (exact 95% binomial interval 8.6%–23.5%). For the exploratory design, the median risk across random rotation directions at a 5° cap was 15.66. The fixed-spectrum comparison isolates the design-size effect. [Repeated designs and random directions](../validation/README.md)
 
 The synthetic target study compares two Gaussian angle bounds and two direct trace bounds on the same raw calibration rows at the same error allowance. A 36-configuration grid varies the source singular spectrum, calibration sample size, residual shape, and true angle. The angle methods can clear safely when the supplied spectral bound is tight. A separate calibration sample gives a valid but much wider residual bound in this grid. For the shifted target, the held-out Monte Carlo estimates were **196.64** for minimum norm and **1.32** for ridge. The report gives their standard errors and analytic counterparts, and shows how a nonzero signal can reverse the ordering. [Target calibration, power comparison and estimator checks](../validation/README.md#independent-target-domains)
 

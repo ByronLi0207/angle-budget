@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="An exact finite-design risk calculation for rotations of the leading test eigenspace at the interpolation peak.">
-  <title>Angle budgets at the interpolation peak</title>
+  <meta name="description" content="A local demo of how rotating test directions affects prediction variance in a built-in Gaussian design.">
+  <title>Angle Budget formula demo</title>
   <link rel="stylesheet" href="article.css">
   <link rel="stylesheet" href="demo.css">
   <script defer src="data.js"></script>
@@ -21,13 +21,15 @@
   </div>
 </nav>
 <main id="top">
-  <h1>Angle budgets at the interpolation peak</h1>
-  <p class="byline">ByronLi0207 · Version 0.1.0 · 2 December 2026</p>
+  <h1>Angle Budget formula demo</h1>
+  <p>To assess your own training and holdout features with R, run the CSV example from the cloned repository.</p>
+  <pre><code>Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1</code></pre>
+  <p>The <a href="../README.md#assessing-a-held-out-feature-file">README</a> explains how to prepare your files. This local demo uses built-in Gaussian designs.</p>
   <p id="finding">For a fixed training design, we calculate the smallest rotation of the leading test eigenspace that can double minimum-norm prediction variance. Each admissible rotation preserves the test eigenvalues and the fitted model.</p>
   <p>The <strong>angle cap</strong> limits the largest principal angle from the strongest training directions. For each cap, the blue curve gives the largest possible prediction variance among rotations that satisfy it.</p>
 
   <noscript><p>The interactive figure and generated tables require JavaScript. The method and reproduction instructions remain available below.</p></noscript>
-  <p id="load-error" role="alert" hidden>Generated design data are unavailable. Run <code>make all</code> from the project root to regenerate them.</p>
+  <p id="load-error" role="alert" hidden>Demo files are missing. Open <code>docs/index.html</code> from a complete copy of the repository.</p>
   <figure id="interactive-figure" aria-label="Worst-case prediction risk under rotations" hidden>
     <div class="range-control angle-control">
       <label for="angle">Angle cap</label>
@@ -65,7 +67,10 @@
     <p>Changing the feature count shows where the design is most sensitive to rotation. Each fit uses the first <i>p</i> columns of the same Gaussian matrix.</p>
     <figure aria-label="Prediction risk by model width">
       <svg id="chart" width="100%" role="img" aria-labelledby="chart-title chart-description"></svg>
-      <figcaption>Aligned, worst-case and random-rotation risks share the test spectrum. The random median fixes both angles at the cap and draws directions uniformly in the retained complement. The isotropic reference has unit test eigenvalues. <a href="data.js">Design spectra and figure data</a></figcaption>
+      <figcaption>
+        <p>At the default 5° cap and 0.002 test floor, the exploratory 48-by-48 design goes from an aligned risk of 4.22 to a worst-case risk of 359.73. Across 100 independent designs of that size, the median worst-case risk was 34.77 and 86% were at or below 359.73. <a href="results.md">Study results</a></p>
+        <p>Aligned, worst-case and random-rotation risks share the test spectrum. The random median fixes both angles at the cap and draws directions uniformly in the retained complement. The isotropic reference has unit test eigenvalues. <a href="data.js">Design spectra and figure data</a></p>
+      </figcaption>
     </figure>
     <details id="plot-data">
       <summary>Risk estimates by feature count</summary>
@@ -122,14 +127,14 @@
   <section aria-labelledby="limitations">
     <h2 id="limitations">Limitations</h2>
     <p>The envelope is conditional on the observed design and uses test directions chosen with knowledge of that design. It isolates variance under a zero-signal model. Test noise, estimator bias, arbitrary covariance spectra, and drift outside the retained singular space require additional analysis. The random complement model is one comparison distribution for directions and has no empirical calibration to the drift of a deployed system.</p>
-    <p>The headline design comes from an exploratory run. Its seed was then held fixed for the expanded repeated-design study. Its doubling angle depends on that matrix and the selected spectrum. The repository also includes a synthetic target-sample example that estimates a subspace, compares fits on independent target data, and examines the effect of sampling error on the decision.</p>
+    <p>The doubling angle depends on the training matrix and the selected spectrum. The repository also includes a synthetic target-sample example that estimates a subspace, compares fits on independent target data, and examines the effect of sampling error on the decision.</p>
   </section>
 
   <section aria-labelledby="reproduce">
     <h2 id="reproduce">Run locally</h2>
-    <p>The browser can open <code>docs/index.html</code> directly. To regenerate the results, run these commands from the project root with R, Node, Make, Python 3.9 and uv. The first command prepares the locked Python environment for the portfolio cover. Subsequent builds use the local cache.</p>
-    <pre><code>UV_CACHE_DIR="$PWD/.uv-cache" UV_PYTHON_DOWNLOADS=never uv sync --locked
-make all</code></pre>
+    <p>Open <code>docs/index.html</code> directly from the cloned folder. Run the tests with R, Node.js and Make. To regenerate the research outputs under <code>build/</code>, use the separate reproduction target. <a href="../validation/DATA.md">Reproduction instructions</a></p>
+    <pre><code>make test
+make reproduce</code></pre>
   </section>
 
   <section aria-labelledby="references">
@@ -141,7 +146,7 @@ make all</code></pre>
       <li>Mallinar and collaborators give finite-sample bounds for minimum-norm regression under covariate shift. <a href="https://arxiv.org/abs/2404.00522">Minimum-Norm Interpolation Under Covariate Shift</a></li>
     </ul>
   </section>
-  <footer>ByronLi0207/angle-budget · MIT license</footer>
+  <footer>Angle Budget · MIT license</footer>
 </main>
 </body>
 </html>

@@ -1,5 +1,8 @@
 # Fixed-design noise-risk validation across repeated measured-covariate splits.
-# Run from the repository root: Rscript --vanilla scripts/measured-shift.R
+output_dir <- commandArgs(trailingOnly = TRUE)
+if (length(output_dir) != 1L || !dir.exists(output_dir)) {
+  stop("Supply an existing output directory. Run make reproduce to create it.", call. = FALSE)
+}
 source("R/angle-budget.R")
 source("R/reference-budget.R")
 RNGkind("Mersenne-Twister", "Inversion", "Rejection")
@@ -135,9 +138,9 @@ summary <- do.call(rbind, lapply(c("red", "white"), function(domain) {
     direct_clears_per_split_max = max(s$direct_clears),
     common_spectrum_global_only = sum(s$common_spectrum_global_only))
 }))
-write.csv(rows, "validation/measured-shift-draws.csv", row.names = FALSE)
-write.csv(split_summaries, "validation/measured-shift-splits.csv", row.names = FALSE)
-write.csv(summary, "validation/measured-shift.csv", row.names = FALSE)
+write.csv(rows, file.path(output_dir, "measured-shift-draws.csv"), row.names = FALSE)
+write.csv(split_summaries, file.path(output_dir, "measured-shift-splits.csv"), row.names = FALSE)
+write.csv(summary, file.path(output_dir, "measured-shift.csv"), row.names = FALSE)
 print(summary, row.names = FALSE)
 cat(sprintf("Verified %d empirical residual inequalities and %d common-spectrum bounds.\n",
             2L * nrow(rows), fits_per_split * splits))

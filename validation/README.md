@@ -2,11 +2,11 @@
 
 ## Exact envelope and Monte Carlo
 
-The main experiment fixes a nested Gaussian design with 48 rows. At each width, only the leading test eigenspace rotates. The [focal table](focal.csv) records the square design's spectrum, threshold and risk for the default settings. The [width table](widths.csv) supplies the plotted curves, and the [reproduction log](run-summary.txt) records the executable checks.
+The main experiment fixes a nested Gaussian design with 48 rows. At each width, only the leading test eigenspace rotates. The [focal table](focal.csv) records the square design's spectrum, threshold and risk for the default settings. The [width table](widths.csv) supplies the plotted curves. `make reproduce` prints the checks as it reruns the study.
 
 - [Paired checks](paired-checks.csv) explicitly construct extremizers at five angles for each of the underparameterized, square and overparameterized fits. The risk is independently evaluated by the explicit covariance trace after a Gram-system solve and by a covariance factor trace. The factor calculation uses a square solve for untruncated square fits, and the retained SVD for these rectangular fits. The table also records the test eigenvalue and trace discrepancies, the measured principal angles, and 360 additional feasible rotations.
 - [Monte Carlo](monte-carlo.csv) independently draws training noise and test covariates conditional on the same matrices. Each scenario reports the observed mean squared prediction, its error relative to the analytic value, the Monte Carlo standard error (the sample standard deviation of the squared predictions divided by the square root of the number of pairs), and their ratio. The simulations check for discrepancies between the analytic and empirical risk. The largest standardized absolute discrepancy is 2.56.
-- [Core tests](../tests/test-core.R) cover exact and rank-truncated designs, endpoint angles, zero and flat spectra, tied weights, noise scaling, inverse thresholds and invalid inputs. They include the reported rank-one covariance cases with analytic risks 1, 1 and 4, and a rescaled envelope whose risk is $10^{-40}$. The [browser report](browser-parity.txt) compares the offline JavaScript kernel against the [R fixtures](browser-fixtures.csv), including reachable and unreachable cases and the zero, flat and endpoint settings.
+- [Core tests](../tests/test-core.R) cover exact and rank-truncated designs, endpoint angles, zero and flat spectra, tied weights, noise scaling, inverse thresholds and invalid inputs. They include the reported rank-one covariance cases with analytic risks 1, 1 and 4, and a rescaled envelope whose risk is $10^{-40}$. `make test` compares the offline JavaScript kernel against the [R fixtures](browser-fixtures.csv), including reachable and unreachable cases and the zero, flat and endpoint settings.
 
 ### Precision regressions
 
@@ -16,7 +16,7 @@ The core suite checks a positive weak pivot with analytic risk $82/9$, an exact 
 
 ![Median and central empirical quantiles of doubling angles across three test eigenvalue floors.](repeated-thresholds.png)
 
-Each of the square sizes 32, 48 and 96 uses 100 independent Gaussian designs from its own explicit seed. The same draws at a given size are reused across test eigenvalue floors and spectrum settings. The focal design is the inherited exploratory seed and is separate from this study. At size 48 and floor 0.002, 15 of the 100 study designs have a doubling angle no larger than the focal angle. The exact 95% binomial interval for this share is 8.65%–23.53%, and the theoretical lower bound is approximately 0.524°. The historical pilot quantiles are still verified in the [run log](run-summary.txt).
+Each of the square sizes 32, 48 and 96 uses 100 independent Gaussian designs from its own explicit seed. The same draws at a given size are reused across test eigenvalue floors and spectrum settings. The focal design is the inherited exploratory seed and is separate from this study. At size 48 and floor 0.002, 15 of the 100 study designs have a doubling angle no larger than the focal angle. The exact 95% binomial interval for this share is 8.65%–23.53%, and the theoretical lower bound is approximately 0.524°. `make reproduce` also checks the historical pilot quantiles.
 
 | Size | Test floor | p10 | Median | p90 | Unreachable by 24° | Unreachable by 90° |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -29,7 +29,7 @@ Each of the square sizes 32, 48 and 96 uses 100 independent Gaussian designs fro
 | 48 | 0.950 | 62.98° | 65.77° | 73.45° | 100/100 | 11/100 |
 | 48 | 1.000 | — | — | — | 100/100 | 100/100 |
 
-The percentiles are conditional on reachability by 90°. For size 48 at the default floor, the pointwise 95% order-statistic intervals are 0.525°–0.552° for the 10th percentile, 0.661°–0.773° for the median, and 1.024°–1.528° for the 90th percentile. The same binomial inversion supplies the intervals for all size–floor combinations. [Summary](repeated-designs.csv), [per-design data](repeated-design-draws.csv)
+The percentiles are conditional on reachability by 90°. For size 48 at the default floor, the pointwise 95% order-statistic intervals are 0.525°–0.552° for the 10th percentile, 0.661°–0.773° for the median, and 1.024°–1.528° for the 90th percentile. The same binomial inversion supplies the intervals for all size–floor combinations. `make reproduce` generates the per-design rows in `build/repeated-design-draws.csv`. [Summary](repeated-designs.csv)
 
 Trace normalization sets the leading eigenvalue to $h=(n-(n-k)\ell)/k$ for these square designs. Increasing the design size also increases the spectral gap. The paired comparison reuses every matrix while fixing both test eigenvalue levels across sizes, using the levels for size 48. At floor 0.002 this gives the following results.
 
@@ -125,4 +125,4 @@ Using the shifted target's calibration estimate as a new reference, the off-diag
 
 ## Regenerate
 
-Run `make all` from the repository root after provisioning the pinned cover environment. [Setup and data provenance](DATA.md)
+Run `make reproduce` from the repository root to write study tables, figures and demo data under `build/`. [Setup and data provenance](DATA.md)

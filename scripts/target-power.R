@@ -1,4 +1,8 @@
 # Conditional Gaussian certificate comparison across source and target spectra.
+output_dir <- commandArgs(trailingOnly = TRUE)
+if (length(output_dir) != 1L || !dir.exists(output_dir)) {
+  stop("Supply an existing output directory. Run make reproduce to create it.", call. = FALSE)
+}
 source("R/angle-budget.R")
 source("R/target-screen.R")
 RNGkind("Mersenne-Twister", "Inversion", "Rejection")
@@ -100,7 +104,7 @@ run_configuration <- function(id) {
 }
 
 results <- do.call(rbind, lapply(seq_len(nrow(grid)), run_configuration))
-write.csv(results, "validation/target-power.csv", row.names = FALSE)
+write.csv(results, file.path(output_dir, "target-power.csv"), row.names = FALSE)
 cat(sprintf("Gaussian power grid: %d configurations x %d batches, %d methods.\n",
             nrow(grid), repetitions, length(unique(results$method))))
 print(aggregate(cbind(clear_count, risk_undercoverage_count) ~ draws + method,

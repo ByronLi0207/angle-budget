@@ -1,11 +1,6 @@
 R ?= Rscript
 NODE ?= node
-UV ?= uv
-
-export UV_CACHE_DIR ?= $(CURDIR)/.uv-cache
-export MPLCONFIGDIR ?= $(CURDIR)/.mpl-cache
-export UV_PYTHON_DOWNLOADS := never
-export PYTHONDONTWRITEBYTECODE := 1
+OUTPUT_DIR ?= build
 
 export OPENBLAS_NUM_THREADS := 1
 export VECLIB_MAXIMUM_THREADS := 1
@@ -19,22 +14,22 @@ ifneq ($(UTF8_LOCALE),)
 export LC_ALL := $(UTF8_LOCALE)
 endif
 
-.PHONY: all test
-
-all:
-	$(R) --vanilla scripts/reproduce.R
-	$(R) --vanilla scripts/target-case.R
-	$(R) --vanilla scripts/target-power.R
-	$(R) --vanilla scripts/measured-shift.R
-	$(R) --vanilla scripts/figures.R
-	$(UV) run --locked python scripts/make-cover.py
-	$(MAKE) test PARITY_ARGS=--report
+.PHONY: test reproduce all
 
 test:
 	$(R) --vanilla tests/test-core.R
 	$(R) --vanilla tests/test-target.R
 	$(R) --vanilla tests/test-reference.R
 	$(R) --vanilla tests/test-study.R
-	$(NODE) tests/browser-parity.cjs $(PARITY_ARGS)
-	$(NODE) tests/test-presentation.cjs
+	$(NODE) tests/browser-parity.cjs
 	$(R) --vanilla tests/test-assess-shift.R
+
+reproduce:
+	mkdir -p "$(OUTPUT_DIR)"
+	$(R) --vanilla scripts/reproduce.R "$(OUTPUT_DIR)"
+	$(R) --vanilla scripts/target-case.R "$(OUTPUT_DIR)"
+	$(R) --vanilla scripts/target-power.R "$(OUTPUT_DIR)"
+	$(R) --vanilla scripts/measured-shift.R "$(OUTPUT_DIR)"
+	$(R) --vanilla scripts/figures.R "$(OUTPUT_DIR)"
+
+all: reproduce
