@@ -329,12 +329,22 @@ run_tests <- function() {
   cat("PASS comparison preserves small outside energy across common units\n")
 
   writeLines(c("Flow,Current", "2,1024.5", "4,-2000"), "clean normal.csv")
-  dirty <- paste0("\ufeff lot , CURRENT , flow , Note\r\nA41,\"1,024.5\",2,\"started, OK\"\r\n",
+  dirty <- paste0("\ufeff\" lot \" , CURRENT , flow , Note\r\nA41,\"1,024.5\",2,\"started, OK\"\r\n",
                   " \r\nA42,\"-2,000\",4,")
   writeBin(charToRaw(enc2utf8(dirty)), "export normal.csv")
   clean <- compare_details(baseline = "clean normal.csv", holdout = "clean normal.csv")
   exported <- compare_details(baseline = "export normal.csv", holdout = "export normal.csv")
   stopifnot(identical(clean, exported))
+  read_in_c_locale <- function() {
+    source(file.path(dirname(script), "feature-csv.R"), local = TRUE)
+    previous_locale <- Sys.getlocale("LC_CTYPE")
+    on.exit(Sys.setlocale("LC_CTYPE", previous_locale))
+    stopifnot(Sys.setlocale("LC_CTYPE", "C") == "C")
+    expected <- c("Flow", "Current")
+    stopifnot(identical(read_feature_csv("export normal.csv", expected, allow_extra = TRUE),
+                        read_feature_csv("clean normal.csv", expected)))
+  }
+  read_in_c_locale()
   writeLines(c("Lot,Current,Flow,Note", "A41,1024.5,2,ok", "A42,-2000,4,"), "plain normal.csv")
   stopifnot(identical(clean, compare_details(baseline = "plain normal.csv", holdout = "plain normal.csv")))
   writeLines(c("Lot,Current,Flow,Note", "A41,1024.5,2,ok", "A42,-2000,4"), "short normal.csv")
@@ -408,36 +418,38 @@ run_tests <- function() {
   csv <- "row report.csv"
   row_summary <- export(csv)
   if (!is.null(attr(row_summary, "status"))) stop(paste(row_summary, collapse = "\n"))
-  stopifnot(identical(head(row_summary, -1L),
-                      compare(baseline = "keyed baseline.csv", holdout = "keyed holdout.csv",
-                              variance = "2")),
-            identical(tail(row_summary, 1L), 'Wrote row report to row report.csv.'),
+  stopifnot(length(row_summary) == 3L,
+            grepl("(packs)^2", row_summary[1L], fixed = TRUE),
+            identical(row_summary[2L], "Wrote row report to row report.csv."),
+            identical(row_summary[3L], "Training noise variance is 2. Retained rank is 1."),
             identical(readBin(csv, "raw", 3L), as.raw(c(239, 187, 191))))
   report_rows <- read.csv(csv, check.names = FALSE, colClasses = "character", fileEncoding = "UTF-8-BOM")
   stopifnot(identical(names(report_rows), c(
     "week_start", "store_id", "sku", "Comparison group", "Prediction variance from training noise",
-    "Training noise variance", "Variance units", "Retained rank"
+    "Variance units"
   )),
     identical(report_rows$week_start, c("2026-10-05", "10/12/2026", "2026-10-19", "10/26/2026")),
     identical(report_rows$store_id, c("007", "008", "009", "010")),
     identical(report_rows$sku, c("sCrème", "B|04", '  C,"03"  ', "D04")),
     identical(report_rows[["Comparison group"]], rep(c("holdout", "baseline"), each = 2L)),
-    all(report_rows[["Training noise variance"]] == "2"),
-    all(report_rows[["Variance units"]] == "(packs)^2"),
-    all(report_rows[["Retained rank"]] == "1")
+    all(report_rows[["Variance units"]] == "(packs)^2")
   )
   # On the identifiable line, a = (Flow + Current) / 2 and the slope
   # variance is 2 / (1^2 + 2^2 + 3^2), even for points off that line.
   row_values <- as.numeric(report_rows[["Prediction variance from training noise"]])
   close_to(row_values, 2 * c(2, 4, 1250, 2)^2 / 14)
-  cat("PASS row CSV preserves keys, batch order and parameters and agrees with scalar least squares\n")
+  cat("PASS row CSV preserves keys, batch order and units and agrees with scalar least squares\n")
 
   markdown <- "row report.md"
   stopifnot(is.null(attr(export(markdown), "status")))
   table_lines <- readLines(markdown, encoding = "UTF-8")
-  stopifnot(length(table_lines) == 6L,
-            grepl("| week\\_start | store\\_id | sku | Comparison group |", table_lines[1L], fixed = TRUE),
-            grepl("| 10/12/2026 | 008 | B\\|04 | holdout |", table_lines[4L], fixed = TRUE))
+  stopifnot(length(table_lines) == 8L,
+            identical(table_lines[1L], "Variance units are (packs)^2. Training noise variance is 2. Retained rank is 1."),
+            identical(table_lines[2L], ""),
+            identical(table_lines[3L], paste("| week\\_start | store\\_id | sku | Comparison group |",
+                                             "Prediction variance from training noise |")),
+            identical(table_lines[4L], "| --- | --- | --- | --- | --- |"),
+            grepl("| 10/12/2026 | 008 | B\\|04 | holdout |", table_lines[6L], fixed = TRUE))
   zero_summary <- export(csv, variance = "0",
                          flags = c("--keys", "week_start,store_id,sku", "--json"))
   zero_rows <- read.csv(csv, check.names = FALSE, fileEncoding = "UTF-8-BOM")
@@ -480,7 +492,7 @@ run_tests <- function() {
     list(export("invalid.csv", holdout = "missing key.csv"), "missing key.csv.*line 1, column 'sku'.*missing.*key"),
     list(export("invalid.csv", baseline = "blank key.csv"), "blank key.csv.*line 3, column 3.*sku.*key.*Fill"),
     list(export("keyed holdout.csv"), "--rows.*input.*different"),
-    list(export("nonexistent/invalid.csv"), "--rows.*nonexistent/invalid.csv.*writable"),
+    list(export("nonexistent/invalid.csv"), "--rows.*nonexistent[/\\\\]+invalid\\.csv.*writable"),
     list(invoke(flags = c("--rows", "invalid.csv")), "--rows.*--baseline")
   )
   for (diagnostic in row_errors) {

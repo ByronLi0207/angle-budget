@@ -45,6 +45,8 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_key
   }
 
   if (!is.na(bad_encoding)) parse_record(bad_encoding, use_bytes = TRUE)
+  # readLines() can leave the BOM in place in a non-UTF-8 locale.
+  if (length(lines) && startsWith(lines[1L], "\ufeff")) lines[1L] <- substring(lines[1L], 2L)
   records <- which(nzchar(trimws(lines)))
   if (!length(records)) invalid(1L, 1L, "missing CSV header. Add a row with feature names.")
   header_line <- records[1L]

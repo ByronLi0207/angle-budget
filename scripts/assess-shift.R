@@ -225,7 +225,7 @@ nonnegative_argument <- function(text, label, underflow_fix) {
   value
 }
 
-print_comparison <- function(result, json, details) {
+print_comparison <- function(result, json, details, units, row_path, row_summary) {
   holdout_risk <- sprintf("%.12g", result$holdout_noise_risk)
   limit <- sprintf("%.12g", result$limit)
   rounded_to_same <- !is.na(result$limit) && result$holdout_noise_risk != result$limit &&
@@ -250,14 +250,18 @@ print_comparison <- function(result, json, details) {
   }
   ratio <- if (is.na(result$noise_risk_ratio)) "unavailable" else sprintf("%.12g", result$noise_risk_ratio)
   cat(sprintf(paste("Average prediction variance from training noise is %s on the holdout",
-                    "and %.12g on the baseline (difference %.12g in squared response units, ratio %s).\n"),
-              holdout_risk, result$baseline_noise_risk, result$noise_risk_difference, ratio))
+                    "and %.12g on the baseline (difference %.12g in %s, ratio %s).\n"),
+              holdout_risk, result$baseline_noise_risk, result$noise_risk_difference, units, ratio))
   if (!is.na(result$limit) && is.na(result$exceeds_limit)) {
     cat(sprintf("Holdout training-noise risk is too close to the limit of %s to decide. Review the comparison.\n",
                 limit))
   } else if (!is.na(result$limit)) {
     outcome <- if (result$exceeds_limit) "exceeds" else "is at or below"
     cat(sprintf("Holdout training-noise risk %s the limit of %s.\n", outcome, limit))
+  }
+  if (!is.null(row_path)) {
+    cat("Wrote row report to ", encodeString(row_path), ".\n", row_summary, "\n", sep = "")
+    return(invisible(NULL))
   }
   outside <- result$holdout_outside_energy_fraction
   cat(if (is.na(outside)) "The holdout has zero feature energy.\n" else
@@ -267,12 +271,14 @@ print_comparison <- function(result, json, details) {
 }
 
 row_report_fields <- c("Comparison group", "Prediction variance from training noise",
-                       "Training noise variance", "Variance units", "Retained rank")
+                       "Variance units")
 
-write_row_report <- function(rows, path, format) {
+write_row_report <- function(rows, path, format, run_summary) {
   path <- path.expand(path)
   temporary <- tempfile(".row-report-", tmpdir = dirname(path))
   on.exit(unlink(temporary))
+  units <- rows[["Variance units"]][1L]
+  if (format == "md") rows[["Variance units"]] <- NULL
   columns <- lapply(rows, function(values) {
     if (is.character(values)) values else
       trimws(formatC(values, digits = 12L, format = "g", decimal.mark = "."))
@@ -294,7 +300,8 @@ write_row_report <- function(rows, path, format) {
     table_row <- function(columns) {
       paste0("| ", do.call(paste, c(unname(columns), sep = " | ")), " |")
     }
-    lines <- c(table_row(as.list(escape_cell(names(rows)))),
+    lines <- c(paste0("Variance units are ", escape_cell(units), ". ", run_summary), "",
+               table_row(as.list(escape_cell(names(rows)))),
                table_row(as.list(rep("---", ncol(rows)))),
                table_row(lapply(columns, escape_cell)))
   }
@@ -383,20 +390,20 @@ comparison_main <- function(args, usage) {
   baseline <- read_feature_csv(options[["--baseline"]], colnames(training), allow_extra = TRUE, row_keys = row_keys)
   result <- compare_batches(training, holdout, baseline, noise_variance, limit, positional[1L],
                             row_report = !is.null(row_path))
+  units <- if (is.null(response_unit)) "squared response units" else paste0("(", response_unit, ")^2")
+  row_summary <- NULL
   if (!is.null(row_path)) {
     keys <- rbind(attr(holdout, "row_keys"), attr(baseline, "row_keys"))
-    units <- if (is.null(response_unit)) "squared response units" else paste0("(", response_unit, ")^2")
     fields <- list(rep(c("holdout", "baseline"), c(nrow(holdout), nrow(baseline))),
-                   attr(result, "row_variances"), noise_variance, units, result$retained_rank)
+                   attr(result, "row_variances"), units)
     rows <- data.frame(keys, setNames(fields, row_report_fields), check.names = FALSE)
-    write_row_report(rows, row_path, row_format)
+    row_summary <- sprintf("Training noise variance is %.12g. Retained rank is %d.",
+                           noise_variance, result$retained_rank)
+    write_row_report(rows, row_path, row_format, row_summary)
   }
   json <- isTRUE(options[["--json"]])
   details <- isTRUE(options[["--details"]])
-  print_comparison(result, json, details)
-  if (!is.null(row_path) && !json && !details) {
-    cat("Wrote row report to ", encodeString(row_path), ".\n", sep = "")
-  }
+  print_comparison(result, json, details, units, row_path, row_summary)
 }
 
 main <- function(args) {

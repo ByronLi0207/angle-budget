@@ -119,30 +119,40 @@ Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/lin
 
 ## Save a row report
 
-The three `demand-*.csv` files are synthetic examples. They model weekly pack sales. The lag is in packs, and the planned promotion flag is 0 or 1. Use the promotion rows as the holdout and the regular rows as the baseline. This example supplies a training-noise variance of 144 packs squared.
+Use the bundled `examples/demand-*.csv` files for this example. They model weekly pack sales. The lag is in packs, and the planned promotion flag is 0 or 1. This example supplies a training-noise variance of 144 packs squared.
 
 ```sh
 Rscript --vanilla scripts/assess-shift.R examples/demand-training.csv examples/demand-promo.csv 144 --baseline examples/demand-regular.csv --keys week_start,store_id,sku --response-unit packs --rows row-review.csv
 ```
 
 ```text
-Average prediction variance from training noise is 62.568 on the holdout and 37.8 on the baseline (difference 24.768 in squared response units, ratio 1.65523809524).
-Holdout feature energy outside the retained training space is 0%.
-Row counts are 8 for training, 2 for holdout, and 2 for baseline.
+Average prediction variance from training noise is 62.568 on the holdout and 37.8 on the baseline (difference 24.768 in (packs)^2, ratio 1.65523809524).
 Wrote row report to row-review.csv.
+Training noise variance is 144. Retained rank is 3.
 ```
 
-The first two lines of `row-review.csv` are:
+The CSV keeps the units with the row values for sharing or joining. Its first two lines look like this.
 
 ```csv
-"week_start","store_id","sku","Comparison group","Prediction variance from training noise","Training noise variance","Variance units","Retained rank"
-"2026-10-05","S01","SKU-02","holdout",56.736,144,"(packs)^2",3
+"week_start","store_id","sku","Comparison group","Prediction variance from training noise","Variance units"
+"2026-10-05","S01","SKU-02","holdout",56.736,"(packs)^2"
 ```
 
+Change the output path to `row-review.md` for a table you can paste into a note.
+
+Variance units are (packs)^2. Training noise variance is 144. Retained rank is 3.
+
+| week\_start | store\_id | sku | Comparison group | Prediction variance from training noise |
+| --- | --- | --- | --- | --- |
+| 2026-10-05 | S01 | SKU-02 | holdout | 56.736 |
+| 2026-10-12 | S03 | SKU-04 | holdout | 68.4 |
+| 2026-10-05 | S02 | SKU-02 | baseline | 37.296 |
+| 10/12/2026 | S03 | SKU-05 | baseline | 38.304 |
+
 - List the key columns in `--keys` in the order you want them in the report. Keep those columns in both batch files. Header matching ignores case and surrounding spaces. Key values stay as text, including the original date spellings and any leading zeros.
-- The file lists holdout rows first, then baseline rows, in input order within each batch. Join on the original keys to look up actual sales or forecast errors.
-- The variance uses the default minimum-norm cutoff. The report gives the retained rank and the supplied training-noise variance for each row. Without `--response-unit`, the unit label is `squared response units`.
-- CSV uses UTF-8 with a byte order mark. In Excel, import the keys as Text to keep their exact spelling. Use `--rows row-review.md` to save the same report as a Markdown table.
+- Here `holdout` means promotion and `baseline` means regular. The report lists holdout rows first and keeps input order within each batch. Join on the original keys to look up actual sales or forecast errors.
+- The variance uses the default minimum-norm cutoff. Without `--response-unit`, the unit label is `squared response units`. Add `--details` to see the batch counts and outside-energy fractions.
+- CSV uses UTF-8 with a byte order mark. When importing into a spreadsheet, set the keys to Text to keep their exact spelling.
 
 ## Get command help
 
