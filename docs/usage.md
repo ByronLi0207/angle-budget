@@ -63,6 +63,7 @@ Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/lin
 Average prediction variance from training noise is 0.381136960095 on the holdout and 0.223298848815 on the baseline (difference 0.15783811128 in squared response units, ratio 1.70684695473).
 Holdout training-noise risk exceeds the limit of 0.3.
 Holdout feature energy outside the retained training space is 0%.
+Row counts are 12 for training, 8 for holdout, and 8 for baseline.
 ```
 
 The first two paths are the training and holdout CSVs. After them, you can give the noise variance (default `1`). Omit `k` in this mode.
@@ -80,6 +81,7 @@ Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/lin
 ```text
 Average prediction variance from training noise is 0.762273920191 on the holdout and 0.44659769763 on the baseline (difference 0.315676222561 in squared response units, ratio 1.70684695473).
 Holdout feature energy outside the retained training space is 0%.
+Row counts are 12 for training, 8 for holdout, and 8 for baseline.
 ```
 
 ### Read the comparison fields

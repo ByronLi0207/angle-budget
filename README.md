@@ -38,6 +38,7 @@ Run these commands from the cloned folder.
 | Task | Command | How to use it |
 | --- | --- | --- |
 | Compare a holdout with a normal batch and check a limit | `Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv --baseline examples/line-baseline.csv --limit 0.3` | [Compare batches](docs/usage.md#compare-a-holdout-with-a-normal-batch) |
+| Compare adverse and clear days in bike-share data | `Rscript --vanilla scripts/assess-shift.R examples/bikes-training.csv examples/bikes-adverse.csv --baseline examples/bikes-clear.csv` | [Bike Sharing case](docs/case-bike-sharing.md) |
 | Show the numbers behind the holdout summary | `Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1 --details` | [Read the fields](docs/usage.md#read-the-holdout-fields) |
 | Choose the direction count and noise variance | `Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1 2` | [Set the angle inputs](docs/usage.md#choose-the-direction-count-and-noise-variance) |
 | Set the noise variance for a batch comparison | `Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 2 --baseline examples/line-baseline.csv` | [Set comparison inputs](docs/usage.md#set-the-noise-variance-for-a-comparison) |

@@ -233,10 +233,16 @@ run_tests <- function() {
   stopifnot(grepl('"exceeds_limit":false', equal, fixed = TRUE))
   cat("PASS comparison agrees with scalar least squares and checks the holdout limit\n")
 
+  writeLines(c("Flow,Current", "3,1"), "one check.csv")
+  unequal_batches <- compare(holdout = "one check.csv")
+  stopifnot(is.null(attr(unequal_batches, "status")),
+            "Row counts are 3 for training, 1 for holdout, and 2 for baseline." %in% unequal_batches)
+  cat("PASS comparison shows the row count for each batch in the default report\n")
+
   near_limit <- c("--limit", "0.9999999999999")
   near <- compare(training = "unit row.csv", holdout = "unit row.csv",
                   baseline = "unit row.csv", flags = near_limit)
-  stopifnot(is.null(attr(near, "status")), length(near) == 3L)
+  stopifnot(is.null(attr(near, "status")), length(near) == 4L)
   shown_risk <- as.numeric(sub("^.* is ([^ ]+) on the holdout.*$", "\\1", near[1L]))
   shown_limit <- as.numeric(sub("^.* exceeds the limit of (.*)\\.$", "\\1", near[2L]))
   stopifnot(shown_risk == 1, shown_risk > shown_limit)

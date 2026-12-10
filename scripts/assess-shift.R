@@ -246,6 +246,8 @@ print_comparison <- function(result, json, details) {
   outside <- result$holdout_outside_energy_fraction
   cat(if (is.na(outside)) "The holdout has zero feature energy.\n" else
     sprintf("Holdout feature energy outside the retained training space is %.12g%%.\n", 100 * outside))
+  cat(sprintf("Row counts are %d for training, %d for holdout, and %d for baseline.\n",
+              result$training_rows, result$holdout_rows, result$baseline_rows))
 }
 
 comparison_main <- function(args, usage) {
