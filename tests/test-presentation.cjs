@@ -10,7 +10,7 @@ const design = globalThis.AngleBudgetData;
 const square = design.designs.find(row => row.p === design.n);
 
 const html = readFileSync(path.join(__dirname, '../docs/index.html'), 'utf8');
-const readme = readFileSync(path.join(__dirname, '../README.md'), 'utf8');
+const readme = readFileSync(path.join(__dirname, '../docs/results.md'), 'utf8');
 const readmeMethod = readme.split('## Method')[1].split('## Validation')[0];
 const method = html.split('<h2 id="method">')[1].split('</section>')[0];
 const limitations = html.split('<h2 id="limitations">')[1].split('</section>')[0];
