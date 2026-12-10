@@ -37,3 +37,4 @@ test:
 	$(R) --vanilla tests/test-study.R
 	$(NODE) tests/browser-parity.cjs $(PARITY_ARGS)
 	$(NODE) tests/test-presentation.cjs
+	$(R) --vanilla tests/test-assess-shift.R

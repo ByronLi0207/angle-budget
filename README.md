@@ -34,6 +34,29 @@ The functions are plain R in `R/`, with no packages beyond base R. Clone the rep
 
 [docs/index.html](docs/index.html) is a page where the angle, width and noise floor can be changed. It runs from a local copy.
 
+## Assessing a held-out feature file
+
+Pass two UTF-8 CSVs of model-ready numeric features with one record per line. Holdout headers can differ in order and case. Numbers with thousands separators must be quoted.
+
+```sh
+Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1
+```
+
+```text
+training_rows=12
+holdout_rows=8
+features=3
+leading_directions=1
+noise_variance=1
+retained_rank=3
+max_angle_degrees=47.1960163095
+empirical_noise_risk=0.381136960095
+empirical_noise_risk_upper=1.19326712004
+```
+
+The last argument above is `k` and requires `2 * k <= retained_rank`. An optional fourth argument sets the training-noise variance (default `1`).
+The angle is measured in the retained training space and is `NA` at a tied leading cutoff. The two-level upper bound applies to training-noise risk on the supplied holdout second moment.
+
 ## Limits
 
 - The result is for the noise term of the risk with a fixed training design and fixed test eigenvalues. Bias from a misspecified model is separate.
