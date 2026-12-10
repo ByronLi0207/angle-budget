@@ -36,7 +36,7 @@ The synthetic target study compares two Gaussian angle bounds and two direct tra
 
 ### Calibrate a risk limit
 
-Continuing the diagonal example, suppose the nominal target plane is in the retained training space, the independent target features are Gaussian with known mean zero, and a spectral residual bound is available independently of those features. The generated example uses a zero residual because its population covariance has exactly the stated levels.
+Continuing the [diagonal example](usage.md#calculate-risk-in-r), suppose the nominal target plane is in the retained training space, the independent target features are Gaussian with known mean zero, and a spectral residual bound is available independently of those features. The generated example uses a zero residual because its population covariance has exactly the stated levels.
 
 ```r
 source("R/target-screen.R")

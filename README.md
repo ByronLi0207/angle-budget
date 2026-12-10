@@ -2,13 +2,18 @@
 
 If you use minimum-norm linear regression, this tool shows how much training noise affects predictions on a new batch and how a change in the main feature directions can raise that variance.
 
-## Assessing a held-out feature file
+## Install
 
 Install R and run these commands from a terminal.
 
 ```sh
 git clone https://github.com/ByronLi0207/angle-budget
 cd angle-budget
+```
+
+## Assess a held-out feature file
+
+```sh
 Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1
 ```
 
@@ -19,92 +24,59 @@ The largest angle between leading directions in the retained training space is 4
 See README.md for how to interpret these results. Use --details for all fields.
 ```
 
-In the white-wine comparison of the UCI Wine Quality study, the angle rule deferred all 1,200 fits. The direct rule cleared 160, of which 25 exceeded the limit on holdout. These counts are descriptive. The study reused records across partitions and assumed unit training-noise variance. [Study setup and results](validation/README.md#measured-covariate-shift)
+The first line gives the average variance from training noise on the supplied rows.
+The second gives a conservative bound in the same units.
+The angle measures how far the leading holdout direction tilts from the leading
+training direction within the retained training space.
 
-## Options and limits
+## More commands
 
-- Use the actual numeric design matrices from the model. Apply the training units, centering, scaling and encoding to both files, and include the same intercept column if the model used one.
-- Use UTF-8 CSVs with headers and one record per line. Column names must match after trimming spaces and ignoring case, and can be in a different order. Resolve missing values, remove metadata and quote numbers with thousands separators, such as `"1,024.5"`.
-- The third argument, `k`, is the positive integer number of leading directions to compare. Start with `1` for one main direction. The tool needs at least `2 * k` singular directions above its default SVD cutoff.
-- The fourth argument is the training-noise variance in squared response units. It must be finite and nonnegative and defaults to `1`. The calculation assumes independent training errors with the same variance.
-- The tool uses the minimum-norm fit with its default singular-value cutoff. Ridge and fits using a different cutoff can have different risks.
-- The angle covers the retained training space. It can be zero even when features shift outside that space. When the leading directions are unresolved, the bound allows angles up to 90 degrees.
-- Both risk values are in squared response units. The upper value uses a two-level spectrum to bound the training-noise contribution for the supplied holdout second moment. Decisions about future batches and total prediction error need measured prediction errors.
-- `--help` or `-h` prints usage to standard output and exits with status 0. Invalid arguments or data exit with status 1.
+Run the shell commands from the cloned folder. The R expressions follow the
+setup in the [R example](docs/usage.md#calculate-risk-in-r).
 
-Use `--details` for the original key-value diagnostics.
+| Task | Command | How to use it |
+| --- | --- | --- |
+| Show the numbers behind the holdout summary | `Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1 --details` | [Read the fields](docs/usage.md#read-the-holdout-fields) |
+| Choose the direction count and noise variance | `Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1 2` | [Set the angle inputs](docs/usage.md#choose-the-direction-count-and-noise-variance) |
+| Compare a holdout with a normal batch and check a limit | `Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv --baseline examples/line-baseline.csv --limit 0.3` | [Compare batches](docs/usage.md#compare-a-holdout-with-a-normal-batch) |
+| Set the noise variance for a batch comparison | `Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 2 --baseline examples/line-baseline.csv` | [Set comparison inputs](docs/usage.md#set-the-noise-variance-for-a-comparison) |
+| Show comparison fields as key-value pairs | `Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv --baseline examples/line-baseline.csv --limit 0.3 --details` | [Read key-value output](docs/usage.md#read-the-comparison-fields) |
+| Read the comparison in another program | `Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv --baseline examples/line-baseline.csv --limit 0.3 --json` | [Read JSON output](docs/usage.md#read-the-comparison-fields) |
+| See command help | `Rscript --vanilla scripts/assess-shift.R --help` or `Rscript --vanilla scripts/assess-shift.R -h` | [Get help](docs/usage.md#get-command-help) |
+| Try the formula in a browser | Open `docs/index.html` | [Use the local demo](docs/usage.md#try-the-formula-in-a-browser) |
+| Set up the rotation calculation in R | `R --vanilla`, then `source("R/angle-budget.R")`, `x <- diag(c(4, 2, 1, 0.5))`, `fit <- design_spectrum(x)` and `terms <- risk_components(fit, k = 1, low = 0.02)` | [Set up the R example](docs/usage.md#calculate-risk-in-r) |
+| Read the risk with no rotation | `terms$aligned` | [Read the aligned risk](docs/usage.md#calculate-risk-in-r) |
+| Find the risk at a given angle | `angle_risk(terms, degrees = 5)` | [Calculate the risk](docs/usage.md#calculate-risk-in-r) |
+| Find the angle that reaches a risk target | `crossing_angle(terms, target = 2 * terms$aligned)` | [Find the crossing angle](docs/usage.md#calculate-risk-in-r) |
+| Run the tests | `make test` | [Check the prerequisites](docs/usage.md#run-tests-and-rebuild-the-study) |
+| Rebuild the study tables and figures | `make reproduce` | [Reproduce the study](docs/usage.md#run-tests-and-rebuild-the-study) |
 
-```sh
-Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1 --details
-```
+## Input format
 
-```text
-training_rows=12
-holdout_rows=8
-features=3
-leading_directions=1
-noise_variance=1
-retained_rank=3
-max_angle_degrees=47.1960163095
-empirical_noise_risk=0.381136960095
-empirical_noise_risk_upper=1.19326712004
-```
+- Supply the numeric design matrices as UTF-8 CSVs with headers and one record per line.
+- Use the training units, centering, scaling, and encoding for all batches.
+- Include the same intercept column if the model used one.
+- Match feature names after trimming spaces and ignoring case. Column order can differ.
+- Resolve missing values and quote numbers with thousands separators, such as `"1,024.5"`.
 
-## Comparing a holdout to a normal batch
+## Limits and assumptions
 
-Run from the cloned repository root. The normal batch is synthetic.
+- The tool uses the minimum-norm fit and its default singular-value cutoff.
+- Training errors are independent with a common variance. The default variance is `1`.
+- Choose a positive integer `k` for the angle. At least `2 * k` directions must survive the cutoff.
+- The angle covers the retained training space. Unresolved directions allow angles up to 90 degrees in the bound.
+- The two-level bound applies to training-noise variance on the supplied holdout rows.
+  Use measured prediction errors to make decisions about future batches and total error.
 
-```sh
-Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv --baseline examples/line-baseline.csv --limit 0.3
-```
+See [CSV preparation](docs/usage.md#prepare-the-feature-csvs) and [batch comparison](docs/usage.md#compare-a-holdout-with-a-normal-batch) for column rules in both modes.
 
-```text
-Average prediction variance from training noise is 0.381136960095 on the holdout and 0.223298848815 on the baseline (difference 0.15783811128 in squared response units, ratio 1.70684695473).
-Holdout training-noise risk exceeds the limit of 0.3.
-Holdout feature energy outside the retained training space is 0%.
-```
+## Tests
 
-The first two paths are the training and holdout CSVs. After them, you can give the noise variance (default `1`). Omit `k` in this mode. The holdout and baseline must contain the training feature columns. Extra columns in those two files are ignored.
-
-`--limit` compares holdout risk to a limit in squared response units. Only a strictly greater risk exceeds it. The output remains a successful comparison either way.
-
-Use `--details` for key-value diagnostics or `--json` for one record with both risks, holdout minus baseline, holdout divided by baseline, the limit result and both outside-energy fractions. The fractions use the model's feature units and range from 0 to 1. JSON uses `null` for a zero-energy batch's fraction, an unavailable ratio and an unset limit and verdict. A zero baseline risk makes the ratio unavailable.
-
-## Formula demo and R functions
-
-Open [docs/index.html](docs/index.html) from the cloned folder in a browser for a local formula demo with built-in Gaussian designs. Change the angle and test eigenvalue floor or compare risk across model widths.
-
-The R functions can also find the worst-case training-noise risk at a chosen angle and the angle that reaches a risk target. Start R from the repository root with `R --vanilla`.
-
-```r
-source("R/angle-budget.R")
-
-x <- diag(c(4, 2, 1, 0.5))
-fit <- design_spectrum(x)
-terms <- risk_components(fit, k = 1, low = 0.02)
-
-terms$aligned
-angle_risk(terms, degrees = 5)
-crossing_angle(terms, target = 2 * terms$aligned)
-```
-
-Here `low` sets the variance in the other test directions. `crossing_angle()` returns `NA` if the target cannot be reached. The envelope holds the test eigenvalues fixed while rotating the test directions.
-
-| File | What it has |
-| --- | --- |
-| `R/angle-budget.R` | Risk under rotation and the crossing angle |
-| `R/reference-budget.R` | Risk bounds around a reference set of directions |
-| `R/target-screen.R` | Risk bounds estimated from unlabeled target features |
-
-See the [method and results](docs/results.md) for the exploratory figure and its comparison across designs. The [technical note](paper/technical-note.md) has the proofs.
-
-## Tests and reproduction
+Tests need R, Node.js and Make.
 
 ```sh
 make test
 ```
-
-Tests need R, Node.js and Make. Run `make reproduce` to regenerate the research outputs under `build/`. [Reproduction instructions](validation/DATA.md)
 
 The code is MIT licensed. UCI Wine Quality data (DOI `10.24432/C56S3T`) are licensed CC BY 4.0. [Data source, citation and license](data/README.md)
 
