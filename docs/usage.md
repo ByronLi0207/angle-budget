@@ -156,7 +156,7 @@ Variance units are (packs)^2. Training noise variance is 144. Retained rank is 3
 
 ### Build a weekly forecast report
 
-The two bundled `weekly-*.csv` files use synthetic retail data. They cover 72 rows across two weeks, six stores, and six SKUs. `weekly-rows.csv` is a saved row report. `weekly-outcomes.csv` has forecasts and actual sales in packs.
+Use the bundled `examples/weekly-rows.csv` and `examples/weekly-outcomes.csv` together. The demand example above uses a separate set of keys. The weekly files cover 72 synthetic rows across two weeks, six stores, and six SKUs. The rows file is a saved row report. The outcomes file has forecasts and actual sales in packs.
 
 ```sh
 Rscript --vanilla scripts/assess-shift.R --weekly-report examples/weekly-rows.csv examples/weekly-outcomes.csv weekly-review.md
@@ -167,20 +167,30 @@ Highest RMSE is 47.5955179963 packs (Regular, 2026-11-30) across 72 matched rows
 Wrote weekly report to weekly-review.md.
 ```
 
-The report lists the input files, units, and list size above the tables. RMSE is in packs and average training-noise variance is in packs squared.
+The report lists the input files, units, and list size above the tables. RMSE is in packs and average training-noise variance is in packs squared. Net error is 100 times the total signed error divided by total actuals for each week and group. With positive total actuals, positive net error means overforecasting. `NA` marks an undefined percentage.
 
-| week\_start | Group | Rows | Average training-noise variance | RMSE |
-| --- | --- | --- | --- | --- |
-| 2026-11-23 | Promotion | 18 | 29.6626678572 | 27.3211354897 |
-| 2026-11-23 | Regular | 18 | 6.39194983097 | 36.3142151536 |
-| 2026-11-30 | Promotion | 18 | 34.0843833534 | 18.5876302954 |
-| 2026-11-30 | Regular | 18 | 6.01475220874 | 47.5955179963 |
+| week\_start | Group | Rows | Average training-noise variance | RMSE | Net error (%) |
+| --- | --- | --- | --- | --- | --- |
+| 2026-11-23 | Promotion | 18 | 29.6626678572 | 27.3211354897 | -0.299005232592 |
+| 2026-11-23 | Regular | 18 | 6.39194983097 | 36.3142151536 | -0.648995230276 |
+| 2026-11-30 | Promotion | 18 | 34.0843833534 | 18.5876302954 | -0.125 |
+| 2026-11-30 | Regular | 18 | 6.01475220874 | 47.5955179963 | 0.789134228697 |
 
-The first row under **Largest errors** is `2026-11-30`, `002`, `SKU-COFFEE-340G` at 132 packs. The first row under **Largest variances** is `11/30/2026`, `019`, `SKU-PASTA-500G` at 68.9519421888 packs squared. Each list covers the full export, with up to 10 rows. Add `--top N` to change the size. Ties follow the order in the row report.
+**Largest errors** ranks by absolute error and shows forecast minus actual. The first row is `2026-11-30`, `002`, `SKU-COFFEE-340G` at +132 packs. The first row under **Largest variances** is `11/30/2026`, `019`, `SKU-PASTA-500G` at 68.9519421888 packs squared. Each list covers the full export, with up to 10 rows. Add `--top N` to change the size. Ties follow the order in the row report.
 
-- For your own data, make the first CSV with `--rows row-review.csv --keys week_start,store_id,sku --response-unit packs` in the batch comparison above. The second CSV needs the same three keys plus `forecast_packs` and `actual_packs`. Keep one row for each key in both files.
+- For your own data, make the first CSV with `--rows row-review.csv --keys week_start,store_id,sku --response-unit packs` in the batch comparison above. Export `forecast_packs` and `actual_packs` for those same three keys in the second CSV. Keep one row for each key in both files.
 - Headers can differ in case and surrounding spaces. Dates can use `YYYY-MM-DD`, `YYYY/MM/DD`, or month-first `M/D/YYYY`. Store and SKU codes match as case-sensitive text after trimming outer spaces. The lists keep the original keys from the row report.
-- Use a `.csv` output path for an Excel import. The file starts with report details, then uses `Section` and `Measure` to label each value. Import the three key columns as Text to preserve leading zeros and date spellings.
+
+Use a `.csv` output path for an Excel import. Each matched key has one row with its group, forecast, actual, signed error, variance, and variance units. The CSV keeps the row report order and includes every match. Import the three key columns as Text to preserve leading zeros and date spellings.
+
+```sh
+Rscript --vanilla scripts/assess-shift.R --weekly-report examples/weekly-rows.csv examples/weekly-outcomes.csv weekly-review.csv
+```
+
+```csv
+"week_start","store_id","sku","Group","forecast_packs","actual_packs","error_packs","Training-noise variance","Variance units"
+"11/23/2026","002","SKU-COFFEE-340G","Promotion",678,653,25,27.4530682675,"(packs)^2"
+```
 
 ## Get command help
 

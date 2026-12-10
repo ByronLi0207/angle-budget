@@ -22,10 +22,8 @@
 </nav>
 <main id="top">
   <h1>Angle Budget formula demo</h1>
-  <p>To assess your own training and holdout features with R, run the CSV example from the cloned repository.</p>
-  <pre><code>Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1</code></pre>
-  <p>Use UTF-8 CSV files with headers, one numeric feature per column and one row per observation. For this two-file command, give both files the same feature names and remove outcomes and metadata. To keep row keys in a batch comparison, see the <a href="https://github.com/ByronLi0207/angle-budget/blob/main/docs/usage.md#save-a-row-report">row report guide</a>.</p>
-  <p>See the <a href="https://github.com/ByronLi0207/angle-budget/blob/main/README.md#assess-a-held-out-feature-file">README</a> example or follow the <a href="https://github.com/ByronLi0207/angle-budget/blob/main/docs/case-bike-sharing.md">Bike Sharing case</a> from daily records to a batch comparison. This local demo uses built-in Gaussian designs.</p>
+  <p>To assess training and holdout features in R, run the example in the <a href="https://github.com/ByronLi0207/angle-budget/blob/main/README.md#assess-a-held-out-feature-file">README</a>.</p>
+  <p>Use the <a href="https://github.com/ByronLi0207/angle-budget/blob/main/docs/usage.md#save-a-row-report">row report guide</a> to keep row keys. The <a href="https://github.com/ByronLi0207/angle-budget/blob/main/docs/case-bike-sharing.md">Bike Sharing case</a> shows a batch comparison from daily records.</p>
   <p id="finding">For a fixed training design, we calculate the smallest rotation of the leading test eigenspace that can double minimum-norm prediction variance. Each admissible rotation preserves the test eigenvalues and the fitted model.</p>
   <p>The <strong>angle cap</strong> limits the largest principal angle from the strongest training directions. For each cap, the blue curve gives the largest possible prediction variance among rotations that satisfy it.</p>
 

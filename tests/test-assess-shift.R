@@ -563,12 +563,19 @@ run_tests <- function() {
   stopifnot(identical(output_bytes[seq_len(3L)], as.raw(c(239L, 187L, 191L))),
             identical(which(output_bytes == as.raw(13L)) + 1L, which(output_bytes == as.raw(10L))))
   weekly <- read_weekly(output_csv)
-  stopifnot(identical(names(weekly), c("Section", "week_start", "Group", "store_id", "sku", "Measure", "Value")))
-  metadata <- weekly[weekly$Section == "Report details", ]
-  detail_measures <- c("Row report", "Forecast and actuals", "Response unit", "Variance unit", "Top rows per list")
-  stopifnot(nrow(metadata) == length(detail_measures), setequal(metadata$Measure, detail_measures),
-            identical(unname(setNames(metadata$Value, metadata$Measure)[detail_measures]),
-                      c(row_path, outcomes_path, "packs", "(packs)^2", "2")))
+  stopifnot(identical(names(weekly), c("week_start", "store_id", "sku", "Group", "forecast_packs",
+                                      "actual_packs", "error_packs", "Training-noise variance", "Variance units")),
+            identical(weekly$week_start, c("10/12/2026", "2026/10/05", "2026-10-05", "2026-10-05",
+                                           "10/5/2026", "2026/10/12", "2026-10-12")),
+            identical(weekly$store_id, c(" 007 ", "008", "007", "007", "009", "010", "010")),
+            identical(weekly$sku, c(accented_sku, "B02", "C03", "D04", "E05", "F06", "G07")),
+            identical(weekly$Group, c("Promotion", "Regular", "Promotion", "Promotion", "Regular", "Regular", "Promotion")),
+            identical(weekly[["Variance units"]], rep("(packs)^2", 7L)))
+  near_report_number(weekly$forecast_packs, c(1034.5, 10, 50, 50, 100, 18, 12.5))
+  near_report_number(weekly$actual_packs, c(1004.5, 9, 30, 80, 104, 16.5, 12))
+  near_report_number(weekly$error_packs, c(30, 1, 20, -30, -4, 1.5, 0.5))
+  near_report_number(weekly[["Training-noise variance"]], c(0.25, 1250.5, 4.5, 6.75, 8.5, 1250.5, 0.5))
+  cat("PASS weekly CSV joins every row in source order with forecasts, actuals and signed errors\n")
 
   # The four week/group pairs have errors (20, -30), (1, -4), (30, 0.5), and (1.5).
   weekly_dates <- rep(c("2026-10-05", "2026-10-12"), each = 2L)
@@ -576,35 +583,12 @@ run_tests <- function() {
   expected_rows <- c(2, 2, 2, 1)
   expected_variance <- c(5.625, 629.5, 0.375, 1250.5)
   expected_rmse <- c(sqrt(650), sqrt(8.5), sqrt(450.125), 1.5)
-  summary_measures <- c("Rows", "Average training-noise variance", "RMSE")
-  weekly_summary <- weekly[weekly$Section == "Weekly summary", ]
-  stopifnot(identical(weekly_summary$week_start, rep(weekly_dates, each = 3L)),
-            identical(weekly_summary$Group, rep(weekly_groups, each = 3L)),
-            identical(weekly_summary$Measure, rep(summary_measures, times = 4L)))
-  for (i in seq_along(summary_measures)) {
-    measure_rows <- weekly_summary[weekly_summary$Measure == summary_measures[i], ]
-    near_report_number(measure_rows$Value, list(expected_rows, expected_variance, expected_rmse)[[i]])
-  }
-  largest_errors <- weekly[weekly$Section == "Largest errors", ]
-  largest_variances <- weekly[weekly$Section == "Largest variances", ]
-  stopifnot(identical(largest_errors$Measure, rep("Absolute error", 2L)),
-            identical(largest_errors$week_start, c("10/12/2026", "2026-10-05")),
-            identical(largest_errors$store_id, c(" 007 ", "007")),
-            identical(largest_errors$sku, c(accented_sku, "D04")),
-            identical(largest_errors$Group, rep("Promotion", 2L)),
-            identical(largest_variances$Measure, rep("Training-noise variance", 2L)),
-            identical(largest_variances$week_start, c("2026/10/05", "2026/10/12")),
-            identical(largest_variances$store_id, c("008", "010")),
-            identical(largest_variances$sku, c("B02", "F06")),
-            identical(largest_variances$Group, rep("Regular", 2L)))
-  near_report_number(largest_errors$Value, c(30, 30))
-  near_report_number(largest_variances$Value, c(1250.5, 1250.5))
-  cat("PASS weekly CSV joins normalized keys, reports hand-calculated metrics and ranks distinct lists\n")
+  summary_measures <- c("Rows", "Average training-noise variance", "RMSE", "Net error (%)")
 
   check_weekly_output(weekly_report(output_md, flags = top_two), output_md)
   weekly_markdown <- readLines(output_md, encoding = "UTF-8")
-  markdown_table <- function(column_names, size) {
-    table_lines <- grep("^\\|", weekly_markdown, value = TRUE)
+  markdown_table <- function(column_names, size, lines = weekly_markdown) {
+    table_lines <- grep("^\\|", lines, value = TRUE)
     fields <- strsplit(table_lines, "(?<!\\\\)\\|", perl = TRUE)
     fields <- lapply(fields, function(row) trimws(row[-1L]))
     headings <- lapply(fields, gsub, pattern = "\\_", replacement = "_", fixed = TRUE)
@@ -620,13 +604,18 @@ run_tests <- function() {
   near_report_number(summary_table[, 3L], expected_rows)
   near_report_number(summary_table[, 4L], expected_variance)
   near_report_number(summary_table[, 5L], expected_rmse)
-  error_table <- markdown_table(c("week_start", "Group", "store_id", "sku", "Absolute error"), 2L)
-  variance_table <- markdown_table(c("week_start", "Group", "store_id", "sku", "Training-noise variance"), 2L)
-  stopifnot(identical(error_table[, 1L], largest_errors$week_start),
-            identical(error_table[, 4L], c("Cr\u00e8me\\|A", "D04")),
-            identical(variance_table[, 1L], largest_variances$week_start),
-            identical(variance_table[, 4L], largest_variances$sku))
-  near_report_number(error_table[, 5L], c(30, 30))
+  near_report_number(summary_table[, 6L], 100 * c(-10 / 110, -3 / 113, 30.5 / 1016.5, 1.5 / 16.5))
+  error_columns <- c("week_start", "Group", "store_id", "sku", "Signed error")
+  variance_columns <- c("week_start", "Group", "store_id", "sku", "Training-noise variance")
+  error_table <- markdown_table(error_columns, 2L)
+  variance_table <- markdown_table(variance_columns, 2L)
+  stopifnot(identical(unname(error_table[, 1:4]),
+                      cbind(c("10/12/2026", "2026-10-05"), rep("Promotion", 2L),
+                            rep("007", 2L), c("Cr\u00e8me\\|A", "D04"))),
+            identical(unname(variance_table[, 1:4]),
+                      cbind(c("2026/10/05", "2026/10/12"), rep("Regular", 2L),
+                            c("008", "010"), c("B02", "F06"))))
+  near_report_number(error_table[, 5L], c(30, -30))
   near_report_number(variance_table[, 5L], c(1250.5, 1250.5))
   report_in_c_locale <- function(path) {
     saved_locale <- Sys.getenv("LC_ALL", unset = NA_character_)
@@ -638,17 +627,18 @@ run_tests <- function() {
   c_path <- file.path("weekly reports", "weekly C.csv")
   check_weekly_output(report_in_c_locale(c_path), c_path)
   stopifnot(identical(readBin(c_path, "raw", file.size(c_path)), output_bytes))
-  cat("PASS weekly Markdown escapes SKU text and weekly CSV is byte-identical under C locale\n")
+  cat("PASS weekly Markdown reports signed rankings and net error, and CSV is byte-identical under C locale\n")
 
   default_keys <- sprintf("2026-10-05,009,Default%02d", 1:12)
   writeLines(c(weekly_header, paste0(default_keys, ",holdout,", 12:1, ",(packs)^2")), "default rows.csv")
   writeLines(c(outcomes_header, paste0(default_keys, ",", 1:12, ",0")), "default outcomes.csv")
-  check_weekly_output(weekly_report("default.csv", "default rows.csv", "default outcomes.csv"), "default.csv")
-  default <- read_weekly("default.csv")
-  stopifnot(identical(default$sku[default$Section == "Largest errors"], sprintf("Default%02d", 12:3)),
-            identical(default$sku[default$Section == "Largest variances"], sprintf("Default%02d", 1:10)),
-            identical(default$Value[default$Measure == "Top rows per list"], "10"))
-  cat("PASS weekly report defaults to the ten highest rows in each ranking\n")
+  check_weekly_output(weekly_report("default.md", "default rows.csv", "default outcomes.csv"), "default.md")
+  default <- readLines("default.md", encoding = "UTF-8")
+  stopifnot(identical(markdown_table(error_columns, 10L, default)[, 4L], sprintf("Default%02d", 12:3)),
+            identical(markdown_table(variance_columns, 10L, default)[, 4L], sprintf("Default%02d", 1:10)),
+            identical(markdown_table(c("week_start", "Group", summary_measures), 1L, default)[1L, 6L], "NA"),
+            sum(grepl("^\\| 2026-10-05 \\|", default)) == 21L)
+  cat("PASS weekly report defaults to ten rows per ranking and leaves net error undefined for zero actuals\n")
 
   failure_csv <- "previous weekly.csv"
   failure_bytes <- charToRaw("Keep the previous report.\r\n")

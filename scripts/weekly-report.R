@@ -42,7 +42,7 @@ read_weekly_csv <- function(path, numbers, labels = character()) {
   list(values = values, keys = keys, join_key = join_key, week = week, invalid = invalid)
 }
 
-weekly_review <- function(rows_path, outcomes_path, top) {
+weekly_review <- function(rows_path, outcomes_path) {
   rows <- read_weekly_csv(rows_path, weekly_variance_column, c("Comparison group", "Variance units"))
   outcomes <- read_weekly_csv(outcomes_path, c("forecast_packs", "actual_packs"))
   groups <- c(holdout = "Promotion", baseline = "Regular")
@@ -74,62 +74,74 @@ weekly_review <- function(rows_path, outcomes_path, top) {
     outcomes$invalid(missing_row, join_columns,
                      paste0("no matching key in ", encodeString(rows_path), ". Match all three keys in both CSVs."))
   }
-  error <- abs(outcomes$values[linked, "forecast_packs"] - outcomes$values[linked, "actual_packs"])
-  overflow <- match(FALSE, is.finite(error))
+  forecast <- outcomes$values[linked, "forecast_packs"]
+  actual <- outcomes$values[linked, "actual_packs"]
+  signed_error <- forecast - actual
+  overflow <- match(FALSE, is.finite(signed_error))
   if (!is.na(overflow)) {
     outcomes$invalid(linked[overflow], "'forecast_packs, actual_packs'",
                      "absolute error is too large. Check that both counts are in packs.")
   }
 
-  week_groups <- unname(split(seq_along(group), paste(rows$week, group)))
+  detail <- data.frame(rows$keys[weekly_key_columns], Group = group,
+                       forecast_packs = forecast, actual_packs = actual, error_packs = signed_error,
+                       check.names = FALSE)
+  detail[["Training-noise variance"]] <- variance
+  detail[["Variance units"]] <- "(packs)^2"
+  list(detail = detail, week = rows$week)
+}
+
+weekly_summary <- function(rows, week) {
+  week_groups <- unname(split(seq_len(nrow(rows)), paste(week, rows$Group)))
   first <- vapply(week_groups, `[`, 1L, 1L)
+  absolute_error <- abs(rows$error_packs)
   rmse <- function(index) {
-    peak <- max(error[index])
+    peak <- max(absolute_error[index])
     if (peak == 0) return(0)
-    peak * sqrt(mean((error[index] / peak)^2))
+    peak * sqrt(mean((absolute_error[index] / peak)^2))
   }
-  summary <- data.frame(week_start = rows$week[first], Group = group[first],
+  net_error_percent <- function(index) {
+    errors <- rows$error_packs[index]
+    actuals <- rows$actual_packs[index]
+    # Scale both totals by the same amount to avoid overflow in the sums.
+    scale <- max(abs(errors), abs(actuals))
+    if (scale == 0) return(NA_real_)
+    percent <- 100 * (sum(errors / scale) / sum(actuals / scale))
+    if (is.finite(percent)) percent else NA_real_
+  }
+  summary <- data.frame(week_start = week[first], Group = rows$Group[first],
                         Rows = lengths(week_groups), check.names = FALSE)
+  variance <- rows[["Training-noise variance"]]
   summary[["Average training-noise variance"]] <- vapply(week_groups, function(i) mean(variance[i]), 0)
   summary$RMSE <- vapply(week_groups, rmse, 0)
+  summary[["Net error (%)"]] <- vapply(week_groups, net_error_percent, 0)
+  summary
+}
 
-  keys <- rows$keys[weekly_key_columns]
-  keys$Group <- group
-  keys <- keys[c("week_start", "Group", "store_id", "sku")]
-  ranked <- function(values, label) {
-    index <- head(order(values, decreasing = TRUE, method = "radix"), top)
+weekly_rankings <- function(rows, top) {
+  keys <- rows[c("week_start", "Group", "store_id", "sku")]
+  ranked <- function(scores, values, label) {
+    index <- head(order(scores, decreasing = TRUE, method = "radix"), top)
     table <- keys[index, , drop = FALSE]
     table[[label]] <- values[index]
     table
   }
-  list("Weekly summary" = summary, "Largest errors" = ranked(error, "Absolute error"),
-       "Largest variances" = ranked(variance, "Training-noise variance"))
+  variance <- rows[["Training-noise variance"]]
+  list("Largest errors" = ranked(abs(rows$error_packs), rows$error_packs, "Signed error"),
+       "Largest variances" = ranked(variance, variance, "Training-noise variance"))
 }
 
 weekly_number <- function(values) {
   trimws(formatC(values, digits = 12L, format = "g", decimal.mark = "."))
 }
 
-weekly_csv_lines <- function(tables, details) {
-  columns <- c("Section", "week_start", "Group", "store_id", "sku", "Measure", "Value")
-  metadata <- cbind("Report details", "", "", "", "", names(details), unname(details))
-  records <- list(metadata)
-  for (section in names(tables)) {
-    table <- tables[[section]]
-    numbers <- table[vapply(table, is.numeric, FALSE)]
-    values <- as.vector(t(do.call(cbind, lapply(numbers, weekly_number))))
-    index <- rep(seq_len(nrow(table)), each = length(numbers))
-    store <- if (is.null(table$store_id)) "" else table$store_id[index]
-    sku <- if (is.null(table$sku)) "" else table$sku[index]
-    records[[length(records) + 1L]] <- cbind(section, table$week_start[index], table$Group[index],
-                                             store, sku, rep(names(numbers), nrow(table)), values)
-  }
+weekly_csv_lines <- function(rows) {
   quote_csv <- function(values) paste0('"', gsub('"', '""', values, fixed = TRUE), '"')
-  fields <- rbind(columns, do.call(rbind, records))
-  do.call(paste, c(lapply(as.data.frame(fields), quote_csv), sep = ","))
+  columns <- lapply(rows, function(values) if (is.numeric(values)) weekly_number(values) else quote_csv(values))
+  c(paste(quote_csv(names(rows)), collapse = ","), do.call(paste, c(unname(columns), sep = ",")))
 }
 
-weekly_markdown_lines <- function(tables, details) {
+weekly_markdown_lines <- function(tables, rows_path, outcomes_path, top) {
   escape <- function(values) {
     values <- gsub("&", "&amp;", values, fixed = TRUE)
     values <- gsub("<", "&lt;", values, fixed = TRUE)
@@ -141,10 +153,12 @@ weekly_markdown_lines <- function(tables, details) {
     paste0("| ", do.call(paste, c(unname(columns), sep = " | ")), " |")
   }
   lines <- c("# Weekly forecast report", "",
-             sprintf("Inputs are %s and %s.", escape(details[["Row report"]]),
-                     escape(details[["Forecast and actuals"]])), "",
-             sprintf("Errors are in %s. Variances are in %s. Each list shows up to %s rows.",
-                     details[["Response unit"]], details[["Variance unit"]], details[["Top rows per list"]]))
+             sprintf("Inputs are %s and %s.", escape(basename(rows_path)), escape(basename(outcomes_path))), "",
+             "Errors are in packs. Variances are in (packs)^2.",
+             "Signed error is forecast minus actual. The error list ranks rows by absolute error.",
+             "Net error is 100 times the total signed error divided by total actuals for each week and group.",
+             "With positive total actuals, positive net error means overforecasting. NA marks an undefined percentage.",
+             sprintf("Each list shows up to %d rows.", top))
   for (section in names(tables)) {
     table <- tables[[section]]
     columns <- lapply(table, function(values) if (is.numeric(values)) weekly_number(values) else escape(values))
@@ -192,13 +206,13 @@ weekly_report_main <- function(args) {
   if (normalizePath(path, mustWork = FALSE) %in% normalizePath(args[1:2], mustWork = FALSE)) {
     stop("weekly report would overwrite an input file. Choose a different output path.", call. = FALSE)
   }
-  tables <- weekly_review(args[1L], args[2L], top)
-  details <- c("Row report" = basename(args[1L]), "Forecast and actuals" = basename(args[2L]),
-               "Response unit" = "packs", "Variance unit" = "(packs)^2", "Top rows per list" = top)
-  lines <- if (format == "csv") weekly_csv_lines(tables, details) else
-    weekly_markdown_lines(tables, details)
+  review <- weekly_review(args[1L], args[2L])
+  summary <- weekly_summary(review$detail, review$week)
+  lines <- if (format == "csv") weekly_csv_lines(review$detail) else {
+    tables <- c(list("Weekly summary" = summary), weekly_rankings(review$detail, top))
+    weekly_markdown_lines(tables, args[1L], args[2L], top)
+  }
   write_weekly_report(path, format, lines)
-  summary <- tables[["Weekly summary"]]
   worst <- which.max(summary$RMSE)
   cat(sprintf("Highest RMSE is %s packs (%s, %s) across %d matched rows.\n",
               weekly_number(summary$RMSE[worst]), summary$Group[worst], summary$week_start[worst],
