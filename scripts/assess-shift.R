@@ -157,6 +157,14 @@ nonnegative_argument <- function(text, label, underflow_fix) {
 }
 
 print_comparison <- function(result, json, details) {
+  holdout_risk <- sprintf("%.12g", result$holdout_noise_risk)
+  limit <- sprintf("%.12g", result$limit)
+  rounded_to_same <- !is.na(result$limit) && result$holdout_noise_risk != result$limit &&
+    holdout_risk == limit
+  if (rounded_to_same) {
+    holdout_risk <- sprintf("%.17g", result$holdout_noise_risk)
+    limit <- sprintf("%.17g", result$limit)
+  }
   if (json || details) {
     values <- vapply(result, function(value) {
       if (is.na(value)) return(if (json) "null" else "NA")
@@ -166,17 +174,18 @@ print_comparison <- function(result, json, details) {
     if (json) {
       cat("{", paste(sprintf('"%s":%s', names(result), values), collapse = ","), "}\n", sep = "")
     } else {
+      if (rounded_to_same) values[c("holdout_noise_risk", "limit")] <- c(holdout_risk, limit)
       cat(sprintf("%s=%s\n", names(result), values), sep = "")
     }
     return(invisible(NULL))
   }
   ratio <- if (is.na(result$noise_risk_ratio)) "unavailable" else sprintf("%.12g", result$noise_risk_ratio)
-  cat(sprintf(paste("Average prediction variance from training noise is %.12g on the holdout",
+  cat(sprintf(paste("Average prediction variance from training noise is %s on the holdout",
                     "and %.12g on the baseline (difference %.12g in squared response units, ratio %s).\n"),
-              result$holdout_noise_risk, result$baseline_noise_risk, result$noise_risk_difference, ratio))
+              holdout_risk, result$baseline_noise_risk, result$noise_risk_difference, ratio))
   if (!is.na(result$limit)) {
     outcome <- if (result$exceeds_limit) "exceeds" else "is at or below"
-    cat(sprintf("Holdout training-noise risk %s the limit of %.12g.\n", outcome, result$limit))
+    cat(sprintf("Holdout training-noise risk %s the limit of %s.\n", outcome, limit))
   }
   outside <- result$holdout_outside_energy_fraction
   cat(if (is.na(outside)) "The holdout has zero feature energy.\n" else
@@ -204,6 +213,9 @@ comparison_main <- function(args, usage) {
     } else {
       positional <- c(positional, arg)
     }
+  }
+  if (isTRUE(options[["--details"]]) && isTRUE(options[["--json"]])) {
+    stop("--details and --json cannot be used together. Choose one output format.", call. = FALSE)
   }
   if (length(positional) < 2L || length(positional) > 3L) {
     stop("usage: ", usage, ". Run with --help.", call. = FALSE)

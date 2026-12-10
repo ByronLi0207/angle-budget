@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { riskTerms, riskAt, crossingAngle, targetCrossing, doublingProfile } = require('../docs/risk.js');
 require('../docs/data.js');
 
@@ -96,6 +97,16 @@ assert.equal(targetCrossing(defaultTerms, 2, explorerCap).kind, 'reachable');
 assert.equal(targetCrossing(defaultTerms, -1, explorerCap).kind, 'invalid');
 assert.equal(targetCrossing(defaultTerms, NaN, explorerCap).kind, 'invalid');
 
+const demoPath = path.join(__dirname, '../docs/index.html');
+const demoHtml = readFileSync(demoPath, 'utf8');
+const readmeLink = demoHtml.match(/<a href="([^"]+)">README<\/a>/);
+assert.ok(readmeLink, 'Offline demo includes a README example link');
+assert.equal(new URL(readmeLink[1], pathToFileURL(demoPath)).href,
+  'https://github.com/ByronLi0207/angle-budget/blob/main/README.md#assess-a-held-out-feature-file',
+  'Offline demo README example link opens the rendered GitHub section');
+assert.match(readFileSync(path.join(__dirname, '../README.md'), 'utf8'),
+  /^## Assess a held-out feature file$/m, 'README example heading matches the demo link');
+
 const report = [
   `Static browser kernel vs base R: ${cases.length} fixtures passed.`,
   inverseCounts,
@@ -103,5 +114,6 @@ const report = [
   `Maximum absolute angle error: ${maxAngleError.toExponential(6)} degrees.`,
   'Focal values, exact cap equality, zero cap, and flat spectrum passed.',
   'Doubling profiles and target states passed.',
+  'Offline demo README example link passed.',
 ].join('\n') + '\n';
 process.stdout.write(report);

@@ -1,11 +1,13 @@
 # Use angle-budget
 
-Follow the [installation steps](../README.md#install). The [holdout example](../README.md#assess-a-held-out-feature-file) shows the default report.
+Follow the [installation steps](../README.md#install) and run the commands from the cloned folder. The [holdout example](../README.md#assess-a-held-out-feature-file) shows the default report.
 
 ## Prepare the feature CSVs
 
-- Use the actual numeric design matrices from the model. Apply the training units, centering, scaling and encoding to both files, and include the same intercept column if the model used one.
-- Use UTF-8 CSVs with headers and one record per line. Column names must match after trimming spaces and ignoring case, and can be in a different order. Resolve missing values, remove metadata and quote numbers with thousands separators, such as `"1,024.5"`.
+- Use the actual numeric design matrices from the model. Apply the training units, centering, scaling and encoding to each file. Include the same intercept column if the model used one.
+- Keep only numeric feature columns in the training file. The holdout and any baseline must contain the same features. Feature names match after trimming spaces and ignoring case. Column order can differ.
+- Without `--baseline`, remove metadata from the holdout file. With `--baseline`, the holdout and baseline may keep extra columns. The comparison ignores those columns.
+- Use UTF-8 CSVs with headers and one record per line. Match each data row's field count to the header. Use commas to keep empty metadata fields in place, including at the end of a row. Resolve missing feature values and quote numbers with thousands separators, such as `"1,024.5"`.
 
 ## Choose the direction count and noise variance
 
@@ -50,7 +52,7 @@ empirical_noise_risk_upper=1.19326712004
 
 ## Compare a holdout with a normal batch
 
-Run from the cloned repository root. The normal batch is synthetic.
+The example uses a synthetic normal batch.
 
 ```sh
 Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv --baseline examples/line-baseline.csv --limit 0.3
@@ -62,7 +64,7 @@ Holdout training-noise risk exceeds the limit of 0.3.
 Holdout feature energy outside the retained training space is 0%.
 ```
 
-The first two paths are the training and holdout CSVs. After them, you can give the noise variance (default `1`). Omit `k` in this mode. The holdout and baseline must contain the training feature columns. Extra columns in those two files are ignored.
+The first two paths are the training and holdout CSVs. After them, you can give the noise variance (default `1`). Omit `k` in this mode.
 
 `--limit` compares holdout risk to a limit in squared response units. Only a strictly greater risk exceeds it. The output remains a successful comparison either way.
 
@@ -81,7 +83,7 @@ Holdout feature energy outside the retained training space is 0%.
 
 ### Read the comparison fields
 
-Use `--details` for key-value diagnostics or `--json` for one record with both risks, holdout minus baseline, holdout divided by baseline, the limit result and both outside-energy fractions. The fractions use the model's feature units and range from 0 to 1. JSON uses `null` for a zero-energy batch's fraction, an unavailable ratio and an unset limit and verdict. A zero baseline risk makes the ratio unavailable.
+Choose either `--details` for key-value diagnostics or `--json` for one record with both risks, holdout minus baseline, holdout divided by baseline, the limit result and both outside-energy fractions. The fractions use the model's feature units and range from 0 to 1. JSON uses `null` for a zero-energy batch's fraction, an unavailable ratio and an unset limit and verdict. A zero baseline risk makes the ratio unavailable.
 
 ```sh
 Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv --baseline examples/line-baseline.csv --limit 0.3 --details
@@ -165,4 +167,4 @@ make test
 
 Tests need R, Node.js and Make. Run `make reproduce` to regenerate the research outputs under `build/`. [Reproduction instructions](../validation/DATA.md)
 
-In the white-wine comparison of the UCI Wine Quality study, the angle rule deferred all 1,200 fits. The direct rule cleared 160, of which 25 exceeded the limit on holdout. These counts are descriptive. The study reused records across partitions and assumed unit training-noise variance. [Study setup and results](../validation/README.md#measured-covariate-shift)
+See the [research results](results.md#measured-covariate-shift) for the Wine Quality calibration study.

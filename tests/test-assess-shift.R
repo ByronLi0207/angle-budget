@@ -199,8 +199,8 @@ run_tests <- function() {
                       variance = NULL, flags = NULL) {
     run_cli(c(training, holdout, variance, "--baseline", baseline, flags))
   }
-  compare_details <- function(...) {
-    output <- compare(..., flags = "--details")
+  compare_details <- function(..., flags = NULL) {
+    output <- compare(..., flags = c(flags, "--details"))
     if (!is.null(attr(output, "status"))) stop(paste(output, collapse = "\n"))
     fields <- strsplit(output, "=", fixed = TRUE)
     stopifnot(all(lengths(fields) == 2L))
@@ -229,6 +229,27 @@ run_tests <- function() {
                    baseline = "unit row.csv", flags = c("--limit", "1", "--json"))
   stopifnot(grepl('"exceeds_limit":false', equal, fixed = TRUE))
   cat("PASS comparison agrees with scalar least squares and checks the holdout limit\n")
+
+  near_limit <- c("--limit", "0.9999999999999")
+  near <- compare(training = "unit row.csv", holdout = "unit row.csv",
+                  baseline = "unit row.csv", flags = near_limit)
+  stopifnot(is.null(attr(near, "status")), length(near) == 3L)
+  shown_risk <- as.numeric(sub("^.* is ([^ ]+) on the holdout.*$", "\\1", near[1L]))
+  shown_limit <- as.numeric(sub("^.* exceeds the limit of (.*)\\.$", "\\1", near[2L]))
+  stopifnot(shown_risk == 1, shown_risk > shown_limit)
+  near_details <- compare_details(training = "unit row.csv", holdout = "unit row.csv",
+                                  baseline = "unit row.csv", flags = near_limit)
+  stopifnot(near_details[["exceeds_limit"]] == "true",
+            as.numeric(near_details[["holdout_noise_risk"]]) > as.numeric(near_details[["limit"]]))
+  cat("PASS comparison displays enough digits to verify a close limit decision\n")
+
+  formats <- c("--details", "--json")
+  for (flags in list(formats, rev(formats))) {
+    output <- compare(flags = flags)
+    stopifnot(identical(attr(output, "status"), 1L), length(output) == 1L,
+              grepl("--details.*--json.*Choose one output format", output))
+  }
+  cat("PASS comparison rejects conflicting output formats in either order\n")
 
   single <- compare_details(training = "single train.csv", holdout = "single holdout.csv",
                             baseline = "single train.csv")
@@ -264,8 +285,19 @@ run_tests <- function() {
   stopifnot(identical(clean, exported))
   writeLines(c("Lot,Current,Flow,Note", "A41,1024.5,2,ok", "A42,-2000,4,"), "plain normal.csv")
   stopifnot(identical(clean, compare_details(baseline = "plain normal.csv", holdout = "plain normal.csv")))
-  writeLines(c("Lot,Current,Flow,Note", "A41,1024.5,2,ok", "A42,-2000,4"), "plain normal.csv")
-  stopifnot(identical(clean, compare_details(baseline = "plain normal.csv", holdout = "plain normal.csv")))
+  writeLines(c("Lot,Current,Flow,Note", "A41,1024.5,2,ok", "A42,-2000,4"), "short normal.csv")
+  short_baseline <- compare(baseline = "short normal.csv")
+  stopifnot(identical(attr(short_baseline, "status"), 1L), length(short_baseline) == 1L,
+            grepl("short normal.csv.*line 3, column 4.*Note.*expected 4 fields but found 3.*commas",
+                  short_baseline))
+  writeLines(c("Flow,Shift,Current,Serial", "2,,4,9002"), "full check.csv")
+  writeLines(c("Flow,Shift,Current,Serial", "2,4,9002"), "short check.csv")
+  close_to(as.numeric(compare_details(holdout = "full check.csv")[["holdout_noise_risk"]]), 9 / 14)
+  short_holdout <- compare(holdout = "short check.csv")
+  stopifnot(identical(attr(short_holdout, "status"), 1L), length(short_holdout) == 1L,
+            grepl("short check.csv.*line 2, column 4.*Serial.*expected 4 fields but found 3.*commas",
+                  short_holdout))
+  cat("PASS comparison rejects short rows before metadata can shift feature values\n")
   writeLines(c("Flow,Current,Lot", "1,2,A41", "", '4,"N/A",A42'), "blank normal.csv")
   writeLines(c("Lot,Current,Flow", 'A43,"12,34",7'), "bad check.csv")
   diagnostics <- list(

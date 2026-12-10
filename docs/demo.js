@@ -307,61 +307,12 @@
     updateFigureTable();
   }
 
-  function renderChecks() {
-    const { checks } = data;
-    buildTable(byId('check-rows'), [
-      ['Largest relative gap vs. Gram solve', checks.maxGramRelative.toExponential(2)],
-      ['Largest absolute eigenvalue gap', checks.maxSpectrumAbsolute.toExponential(2)],
-      ['Largest absolute interpolation residual', checks.maxFitAbsolute.toExponential(2)],
-      ['Random feasible subspaces inside the envelope', `${checks.feasibleCount} / ${checks.feasibleCount}`],
-      ['Independent Monte Carlo pairs per scenario', fmt(checks.monteCarloReps, 0)],
-      ['Largest absolute Monte Carlo discrepancy in standard errors', fmt(checks.maxMonteCarloZ)],
-    ]);
-    byId('checks-table').hidden = false;
-    const randomIntervals = [
-      focus.random_5_p50_lo, focus.random_5_p50_hi,
-      focus.random_5_p90_lo, focus.random_5_p90_hi,
-    ];
-    const hasIntervals = randomIntervals.every(Number.isFinite);
-    const medianInterval = hasIntervals ? ` (95% interval ${fmt(randomIntervals[0])}–${fmt(randomIntervals[1])})` : '';
-    const p90Interval = hasIntervals ? ` (95% interval ${fmt(randomIntervals[2])}–${fmt(randomIntervals[3])})` : '';
-    byId('random-study').textContent = `At p = n and the default floor, ${checks.randomDraws} random rotations at the same ${data.defaultDegrees}° angle give median risk ${fmt(focus.random_5_p50)}${medianInterval} and 90th-percentile risk ${fmt(focus.random_5_p90)}${p90Interval}. The exact worst-case rotation at that angle gives risk ${fmt(focus.risk_5)}.`;
-    byId('random-study').hidden = false;
-  }
-
-  function renderStudy() {
-    const size = Number(byId('sample-size').value);
-    const study = data.repeated.filter(row => row.n === size);
-    byId('study-caption').textContent = `Table 2. Doubling angles for ${study[0].designs} designs at n = p = ${size}`;
-    buildTable(byId('study-rows'), study.map(row => [
-      fmt(row.low, 3), angleText(row.p10_deg, 3), angleText(row.median_deg, 3), angleText(row.p90_deg, 3),
-      `${row.unreachable_24} / ${row.designs}`, `${row.unreachable_90} / ${row.designs}`,
-    ]));
-  }
-
   const focalAngle = document.createElement('strong');
   focalAngle.textContent = angleText(focal.doubling_deg);
   byId('finding').replaceChildren(
     `In this ${n} × ${n} Gaussian design, the smallest angle cap that allows minimum-norm prediction variance to double is about `, focalAngle,
     ` at a test eigenvalue floor of ${fmt(data.defaultFloor, 3)}. The rotation preserves the fitted model and test eigenvalues.`,
   );
-  const focalStudy = data.repeated.find(row => row.n === n && row.low === data.defaultFloor);
-  if (focalStudy) {
-    const percentileInterval = Number.isFinite(focal.design_percentile_lo) && Number.isFinite(focal.design_percentile_hi) ?
-      ` (95% exact binomial interval ${fmt(focal.design_percentile_lo)}%–${fmt(focal.design_percentile_hi)}%)` : '';
-    const lowerBound = Math.floor(focalStudy.lower_bound_deg * 1000) / 1000;
-    byId('focal-study').textContent = `At the illustrated floor, the n = ${n} designs have a median doubling angle of ${angleText(focalStudy.median_deg, 3)}. Every reachable doubling angle at this floor is at least ${angleText(lowerBound, 3)} (rounded down). In the repeated designs, ${fmt(focal.design_percentile, 0)}%${percentileInterval} double by the illustrated angle of ${angleText(focal.doubling_deg, 3)}.`;
-  }
-  for (const size of new Set(data.repeated.map(row => row.n))) {
-    const option = new Option(`n = p = ${size}`, size);
-    byId('sample-size').add(option);
-  }
-  byId('sample-size').value = String(n);
-  byId('sample-size').addEventListener('change', renderStudy);
-  renderStudy();
-  byId('repeated-study').hidden = false;
-  renderChecks();
-
   function reset() {
     angleInput.value = data.defaultDegrees;
     floorInput.value = data.defaultFloor;

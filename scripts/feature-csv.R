@@ -106,8 +106,12 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE) {
       line <- data_lines[row]
       fields <- parse_record(line)
       width <- length(fields)
-      absent <- match(TRUE, columns > width)
-      if (!is.na(absent)) invalid(line, column_label(columns[absent]), missing_value)
+      if (width < length(header)) {
+        invalid(line, column_label(width + 1L),
+                sprintf(paste("expected %d fields but found %d. Check the row for a missing value or separator.",
+                              "Use commas to keep empty metadata fields in place, including at the end of the row."),
+                        length(header), width))
+      }
       if (width > length(header)) {
         invalid(line, length(header) + 1L, "unexpected field. Match the header width and quote numbers containing commas.")
       }

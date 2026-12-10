@@ -24,11 +24,12 @@
   <h1>Angle Budget formula demo</h1>
   <p>To assess your own training and holdout features with R, run the CSV example from the cloned repository.</p>
   <pre><code>Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1</code></pre>
-  <p>The <a href="../README.md#assessing-a-held-out-feature-file">README</a> explains how to prepare your files. This local demo uses built-in Gaussian designs.</p>
+  <p>Use UTF-8 CSV files with headers, one numeric feature per column and one row per observation. Give both files the same feature names and remove outcomes and metadata.</p>
+  <p>See the <a href="https://github.com/ByronLi0207/angle-budget/blob/main/README.md#assess-a-held-out-feature-file">README</a> example on GitHub. This local demo uses built-in Gaussian designs.</p>
   <p id="finding">For a fixed training design, we calculate the smallest rotation of the leading test eigenspace that can double minimum-norm prediction variance. Each admissible rotation preserves the test eigenvalues and the fitted model.</p>
   <p>The <strong>angle cap</strong> limits the largest principal angle from the strongest training directions. For each cap, the blue curve gives the largest possible prediction variance among rotations that satisfy it.</p>
 
-  <noscript><p>The interactive figure and generated tables require JavaScript. The method and reproduction instructions remain available below.</p></noscript>
+  <noscript><p>The interactive figures require JavaScript. The risk formula and reproduction instructions are below.</p></noscript>
   <p id="load-error" role="alert" hidden>Demo files are missing. Open <code>docs/index.html</code> from a complete copy of the repository.</p>
   <figure id="interactive-figure" aria-label="Worst-case prediction risk under rotations" hidden>
     <div class="range-control angle-control">
@@ -85,43 +86,11 @@
   </section>
 
   <section aria-labelledby="method">
-    <h2 id="method">Method</h2>
-    <p>For an <i>n</i> by <i>p</i> training design <i>X</i>, the retained pseudoinverse <i>L</i> is formed from the singular values <i>s</i><sub><i>i</i></sub> above the cutoff <i>τ</i> and their corresponding singular vectors.</p>
-    <p class="equation"><i>L</i> = <i>V</i><sub><i>r</i></sub> diag(1/<i>s</i><sub><i>i</i></sub>) <i>U</i><sub><i>r</i></sub><sup>T</sup>, &nbsp; <i>τ</i> = max(<i>n</i>, <i>p</i>) ε<sub>mach</sub> <i>s</i><sub>1</sub> by default.</p>
-    <p>Here ε<sub>mach</sub> is machine precision, the gap from one to its next representable value. The value <i>s</i><sub>1</sub> is the largest singular value. When all positive modes are retained, <i>L</i> equals the Moore–Penrose inverse. Fit <i>β̂</i> = <i>Lε</i> to independent, centered, unit-variance training noise. For a centered test feature independent of that noise, the expected squared prediction is</p>
-    <p class="equation"><i>R</i>(<i>P</i>) = tr(Σ<i>M</i>), &nbsp; <i>M</i> = <i>LL</i><sup>T</sup>, &nbsp; Σ = ℓ<i>I</i> + (<i>h</i> − ℓ)<i>P</i>.</p>
-    <p>The rank-<i>k</i> projection <i>P</i> lies in the retained right singular space. Set <i>h</i> = [<i>p</i> − (<i>p</i> − <i>k</i>)ℓ]/<i>k</i> so tr(Σ) = <i>p</i>. The reference <i>P</i><sub>0</sub> spans the strongest <i>k</i> retained training directions. Write <i>S</i><sub>strong</sub> and <i>S</i><sub>weak</sub> for the sums of inverse squared singular values over the strongest and weakest <i>k</i> directions. When at least 2<i>k</i> directions are retained, the exact worst risk at angle cap <i>θ</i> is</p>
-    <p class="equation"><i>R</i><sub>max</sub>(<i>θ</i>) = <i>R</i><sub>0</sub> + <i>C</i> sin<sup>2</sup>(<i>θ</i>),</p>
-    <p class="equation"><i>R</i><sub>0</sub> = ℓ tr(<i>M</i>) + (<i>h</i> − ℓ)<i>S</i><sub>strong</sub>, &nbsp; <i>C</i> = (<i>h</i> − ℓ)(<i>S</i><sub>weak</sub> − <i>S</i><sub>strong</sub>).</p>
-    <p>The cross terms vanish between the reference space and its orthogonal complement in the retained space. Rotation can move at most sin<sup>2</sup>(<i>θ</i>) of each principal direction into the complement. Pairing the strongest and weakest directions and rotating all pairs by <i>θ</i> attains the upper bound. The unrotated space attains the aligned lower bound.</p>
-    <p>For target risk <i>T</i> above <i>R</i><sub>0</sub>, the inverse is arcsin√[(<i>T</i> − <i>R</i><sub>0</sub>)/<i>C</i>] when <i>C</i> &gt; 0 and <i>T</i> is at most the risk at the upper end of the angle range. A target already met by <i>R</i><sub>0</sub> takes zero rotation. When <i>C</i> = 0, the risk is constant. The repository's technical note gives the full proof and a local bound for a reference subspace that mixes training directions.</p>
-  </section>
-
-  <section aria-labelledby="validation">
-    <h2 id="validation">Validation</h2>
-    <p>Direct Gram-system solves check the risk trace for underparameterized, square, and overparameterized designs. Separate checks compare the eigenvalues after rotation, sample feasible subspaces, and simulate squared predictions using independent training noise and test features. The Monte Carlo standard error is the sample standard deviation of the squared predictions divided by the square root of the number of draws.</p>
-    <div class="table-scroll" id="checks-table" tabindex="0" role="region" aria-label="Numerical checks" hidden>
-      <table>
-        <caption>Table 1. Direct checks against the envelope</caption>
-        <thead><tr><th scope="col">Check</th><th scope="col">Observed result</th></tr></thead>
-        <tbody id="check-rows"></tbody>
-      </table>
-    </div>
-    <p id="random-study" hidden></p>
-    <h3>Doubling angles across designs</h3>
-    <p>The repeated-design study draws independent square Gaussian matrices. Percentiles describe the angles among designs that can double by 90°. The two unattainable counts use the full 90° range and the explorer's 24° cap. A flatter spectrum can raise the required angle or eliminate the crossing.</p>
-    <div id="repeated-study" hidden>
-      <label for="sample-size">Square design size</label>
-      <select id="sample-size"></select>
-      <div class="table-scroll" tabindex="0" role="region" aria-label="Repeated-design results">
-        <table>
-          <caption id="study-caption"></caption>
-          <thead><tr><th scope="col">Floor</th><th scope="col">10th</th><th scope="col">Median</th><th scope="col">90th</th><th scope="col">Beyond 24°</th><th scope="col">Beyond 90°</th></tr></thead>
-          <tbody id="study-rows"></tbody>
-        </table>
-      </div>
-      <p id="focal-study"></p>
-    </div>
+    <h2 id="method">Risk formula</h2>
+    <p>Let <i>k</i> be the number of leading test directions. With at least 2<i>k</i> retained training directions, the exact worst risk at angle cap <i>θ</i> is</p>
+    <p class="equation"><i>R</i><sub>max</sub>(<i>θ</i>) = <i>R</i><sub>0</sub> + <i>G</i> sin<sup>2</sup>(<i>θ</i>),</p>
+    <p>where <i>R</i><sub>0</sub> is the aligned risk and <i>G</i> = (<i>h</i> − ℓ)(<i>S</i><sub>weak</sub> − <i>S</i><sub>strong</sub>). The values <i>h</i> and ℓ are the two test eigenvalues. The two sums use the inverse squared singular values of the weakest and strongest <i>k</i> retained training directions.</p>
+    <p id="validation">See the <a href="results.md">method and results</a> for the derivation, numerical checks and repeated-design results.</p>
   </section>
 
   <section aria-labelledby="limitations">
