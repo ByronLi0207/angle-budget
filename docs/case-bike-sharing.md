@@ -55,3 +55,43 @@ See README.md for how to interpret these results. Use --details for all fields.
 
 The angle describes a change in the leading feature direction. The upper bound is much larger than the direct calculation for these rows.
 The calculation assumes independent training errors with equal variance. Total forecast error, uncertainty on future adverse days, and the effect of weather on demand require other analyses.
+
+## Review predictions against actual rentals
+
+Use `cnt` for the daily rental count. Fit the 2011 rows with the same model columns and estimate the training-noise variance from the residuals. Run this from `bike-case/`.
+
+```sh
+Rscript --vanilla - <<'RS'
+d <- read.csv("day.csv")
+fit <- lm(cnt ~ workingday + temp + hum + windspeed, data = d, subset = yr == 0)
+stopifnot(fit$rank == ncol(model.matrix(fit)))
+days <- d[d$yr == 1, ]
+batches <- list(Adverse = days[days$weathersit == 3, ],
+                Clear = days[days$weathersit == 1, ])
+cat(sprintf("Training residual variance is %.6f (rentals/day)^2.\n\n", sigma(fit)^2))
+cat("| Weather | Days | Mean training-noise variance, (rentals/day)^2 | Observed RMSE, rentals/day |\n")
+cat("| --- | ---: | ---: | ---: |\n")
+for (weather in names(batches)) {
+  batch <- batches[[weather]]
+  pred <- predict(fit, newdata = batch, se.fit = TRUE)
+  variance <- mean(pred$se.fit^2)
+  rmse <- sqrt(mean((batch$cnt - pred$fit)^2))
+  cat(sprintf("| %s | %d | %.2f | %.2f |\n", weather, nrow(batch), variance, rmse))
+}
+RS
+```
+
+Training residual variance is 663169.924134 (rentals/day)^2.
+
+| Weather | Days | Mean training-noise variance, (rentals/day)^2 | Observed RMSE, rentals/day |
+| --- | ---: | ---: | ---: |
+| Adverse | 6 | 14482.65 | 1136.42 |
+| Clear | 237 | 8710.17 | 2535.81 |
+
+For this full-rank fit, squaring the standard errors of the predicted means gives the same training-noise variances as the command below.
+
+```sh
+Rscript --vanilla ../scripts/assess-shift.R bikes-training.csv bikes-adverse.csv 663169.924134 --baseline bikes-clear.csv
+```
+
+The adverse days have higher training-noise variance. The clear days have higher observed RMSE. Use both columns when reviewing the fit, and check the day counts before drawing conclusions.

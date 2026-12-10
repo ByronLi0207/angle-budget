@@ -6,7 +6,7 @@ Follow the [installation steps](../README.md#install) and run the commands from 
 
 - Use the actual numeric design matrices from the model. Apply the training units, centering, scaling and encoding to each file. Include the same intercept column if the model used one.
 - Keep only numeric feature columns in the training file. The holdout and any baseline must contain the same features. Feature names match after trimming spaces and ignoring case. Column order can differ.
-- Without `--baseline`, remove metadata from the holdout file. With `--baseline`, the holdout and baseline may keep extra columns. The comparison ignores those columns.
+- Without `--baseline`, remove metadata from the holdout file. With `--baseline`, the holdout and baseline may keep extra columns. Use `--rows` and `--keys` to include selected metadata in the row report.
 - Use UTF-8 CSVs with headers and one record per line. Match each data row's field count to the header. Use commas to keep empty metadata fields in place, including at the end of a row. Resolve missing feature values. A blank data line in a one-column CSV is a missing value.
 
 ## Choose the direction count and noise variance
@@ -116,6 +116,33 @@ Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/lin
 ```text
 {"holdout_noise_risk":0.38113696009549025,"baseline_noise_risk":0.2232988488151634,"noise_risk_difference":0.15783811128032685,"noise_risk_ratio":1.7068469547327494,"limit":0.29999999999999999,"exceeds_limit":true,"holdout_outside_energy_fraction":0,"baseline_outside_energy_fraction":0,"retained_rank":3,"training_rows":12,"holdout_rows":8,"baseline_rows":8,"features":3,"noise_variance":1}
 ```
+
+## Save a row report
+
+The three `demand-*.csv` files are synthetic examples. They model weekly pack sales. The lag is in packs, and the planned promotion flag is 0 or 1. Use the promotion rows as the holdout and the regular rows as the baseline. This example supplies a training-noise variance of 144 packs squared.
+
+```sh
+Rscript --vanilla scripts/assess-shift.R examples/demand-training.csv examples/demand-promo.csv 144 --baseline examples/demand-regular.csv --keys week_start,store_id,sku --response-unit packs --rows row-review.csv
+```
+
+```text
+Average prediction variance from training noise is 62.568 on the holdout and 37.8 on the baseline (difference 24.768 in squared response units, ratio 1.65523809524).
+Holdout feature energy outside the retained training space is 0%.
+Row counts are 8 for training, 2 for holdout, and 2 for baseline.
+Wrote row report to row-review.csv.
+```
+
+The first two lines of `row-review.csv` are:
+
+```csv
+"week_start","store_id","sku","Comparison group","Prediction variance from training noise","Training noise variance","Variance units","Retained rank"
+"2026-10-05","S01","SKU-02","holdout",56.736,144,"(packs)^2",3
+```
+
+- List the key columns in `--keys` in the order you want them in the report. Keep those columns in both batch files. Header matching ignores case and surrounding spaces. Key values stay as text, including the original date spellings and any leading zeros.
+- The file lists holdout rows first, then baseline rows, in input order within each batch. Join on the original keys to look up actual sales or forecast errors.
+- The variance uses the default minimum-norm cutoff. The report gives the retained rank and the supplied training-noise variance for each row. Without `--response-unit`, the unit label is `squared response units`.
+- CSV uses UTF-8 with a byte order mark. In Excel, import the keys as Text to keep their exact spelling. Use `--rows row-review.md` to save the same report as a Markdown table.
 
 ## Get command help
 

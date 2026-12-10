@@ -106,6 +106,13 @@ assert.equal(new URL(readmeLink[1], pathToFileURL(demoPath)).href,
   'Offline demo README example link opens the rendered GitHub section');
 assert.match(readFileSync(path.join(__dirname, '../README.md'), 'utf8'),
   /^## Assess a held-out feature file$/m, 'README example heading matches the demo link');
+const bikeCaseLink = demoHtml.match(/<a href="([^"]+)">Bike Sharing case<\/a>/);
+assert.ok(bikeCaseLink && bikeCaseLink.index < demoHtml.indexOf('id="interactive-figure"'),
+  'Demo links to the Bike Sharing case above the figures');
+assert.equal(new URL(bikeCaseLink[1], pathToFileURL(demoPath)).href,
+  'https://github.com/ByronLi0207/angle-budget/blob/main/docs/case-bike-sharing.md');
+assert.match(demoHtml, /<details id="width-comparison" hidden>\s*<summary id="figure-title">/,
+  'The model width comparison starts collapsed and has a summary');
 
 const report = [
   `Static browser kernel vs base R: ${cases.length} fixtures passed.`,
@@ -115,5 +122,6 @@ const report = [
   'Focal values, exact cap equality, zero cap, and flat spectrum passed.',
   'Doubling profiles and target states passed.',
   'Offline demo README example link passed.',
+  'Bike Sharing case link and collapsed width comparison passed.',
 ].join('\n') + '\n';
 process.stdout.write(report);

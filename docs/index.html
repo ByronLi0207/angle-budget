@@ -25,7 +25,7 @@
   <p>To assess your own training and holdout features with R, run the CSV example from the cloned repository.</p>
   <pre><code>Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1</code></pre>
   <p>Use UTF-8 CSV files with headers, one numeric feature per column and one row per observation. Give both files the same feature names and remove outcomes and metadata.</p>
-  <p>See the <a href="https://github.com/ByronLi0207/angle-budget/blob/main/README.md#assess-a-held-out-feature-file">README</a> example on GitHub. This local demo uses built-in Gaussian designs.</p>
+  <p>See the <a href="https://github.com/ByronLi0207/angle-budget/blob/main/README.md#assess-a-held-out-feature-file">README</a> example or follow the <a href="https://github.com/ByronLi0207/angle-budget/blob/main/docs/case-bike-sharing.md">Bike Sharing case</a> from daily records to a batch comparison. This local demo uses built-in Gaussian designs.</p>
   <p id="finding">For a fixed training design, we calculate the smallest rotation of the leading test eigenspace that can double minimum-norm prediction variance. Each admissible rotation preserves the test eigenvalues and the fitted model.</p>
   <p>The <strong>angle cap</strong> limits the largest principal angle from the strongest training directions. For each cap, the blue curve gives the largest possible prediction variance among rotations that satisfy it.</p>
 
@@ -63,8 +63,8 @@
   </details>
   <p class="target-readout" id="threshold" role="status" hidden></p>
 
-  <section id="width-comparison" aria-labelledby="figure-title" hidden>
-    <h2 id="figure-title"></h2>
+  <details id="width-comparison" hidden>
+    <summary id="figure-title"></summary>
     <p>Changing the feature count shows where the design is most sensitive to rotation. Each fit uses the first <i>p</i> columns of the same Gaussian matrix.</p>
     <figure aria-label="Prediction risk by model width">
       <svg id="chart" width="100%" role="img" aria-labelledby="chart-title chart-description"></svg>
@@ -83,7 +83,7 @@
         </table>
       </div>
     </details>
-  </section>
+  </details>
 
   <section aria-labelledby="method">
     <h2 id="method">Risk formula</h2>

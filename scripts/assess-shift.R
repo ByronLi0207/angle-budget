@@ -29,9 +29,11 @@ check_retained_risk <- function(training, design, training_file) {
        "columns against the fitted design and re-export at higher precision.", call. = FALSE)
 }
 
-empirical_holdout_risk <- function(design, holdout, projected, stable_mean = FALSE) {
+empirical_holdout_risk <- function(design, holdout, projected, stable_mean = FALSE, per_row = FALSE) {
   noise_variance <- design$noise_variance
-  if (design$rank == 0L || noise_variance == 0) return(0)
+  if (design$rank == 0L || noise_variance == 0) {
+    return(if (per_row) numeric(nrow(holdout)) else 0)
+  }
   entries <- NULL
   if (needs_refinement(design$singular_values)) {
     # A refined solve against the original rows preserves cancellations
@@ -46,7 +48,8 @@ empirical_holdout_risk <- function(design, holdout, projected, stable_mean = FAL
     )
   }
   noise_sd <- sqrt(noise_variance)
-  if (!is.null(entries) && all(is.finite(entries))) {
+  refined <- !is.null(entries) && all(is.finite(entries))
+  if (refined) {
     weighted <- entries * noise_sd
     divisor <- nrow(holdout)
   } else {
@@ -60,6 +63,14 @@ empirical_holdout_risk <- function(design, holdout, projected, stable_mean = FAL
                                 design$singular_values[tiny], "/") * noise_sd
     }
     divisor <- if (stable_mean) nrow(holdout) else 1
+  }
+  if (per_row) {
+    risks <- apply(weighted, if (refined) 2L else 1L, scaled_sum_squares)
+    if (any(!is.finite(risks))) {
+      stop("row prediction variance is outside the floating-point range. Check feature units and noise variance.",
+           call. = FALSE)
+    }
+    return(risks)
   }
   empirical <- if (stable_mean) {
     magnitude <- max(abs(weighted))
@@ -146,7 +157,8 @@ outside_energy_fraction <- function(features, design) {
   min(1, sum(residual^2) / sum(normalized^2))
 }
 
-compare_batches <- function(training, holdout, baseline, noise_variance, limit, training_file) {
+compare_batches <- function(training, holdout, baseline, noise_variance, limit, training_file,
+                            row_report = FALSE) {
   # Keep the common SVD and projections in range with a lossless change of units.
   magnitude <- max(abs(training), abs(holdout), abs(baseline))
   small <- sqrt(.Machine$double.xmin) / .Machine$double.eps
@@ -165,9 +177,9 @@ compare_batches <- function(training, holdout, baseline, noise_variance, limit, 
   design <- design_spectrum(training, noise_variance = 0)
   design$noise_variance <- noise_variance
   check_retained_risk(training, design, training_file)
-  risk <- function(features, stable_mean = FALSE) {
-    projected <- if (stable_mean) features else features / sqrt(nrow(features))
-    empirical_holdout_risk(design, features, projected %*% design$v, stable_mean)
+  risk <- function(features, stable_mean = FALSE, per_row = FALSE) {
+    projected <- if (stable_mean || per_row) features else features / sqrt(nrow(features))
+    empirical_holdout_risk(design, features, projected %*% design$v, stable_mean, per_row)
   }
   holdout_risk <- risk(holdout)
   baseline_risk <- risk(baseline)
@@ -185,7 +197,7 @@ compare_batches <- function(training, holdout, baseline, noise_variance, limit, 
       holdout_risk > limit
   }
   ratio <- if (baseline_risk > 0) holdout_risk / baseline_risk else NA_real_
-  list(holdout_noise_risk = holdout_risk, baseline_noise_risk = baseline_risk,
+  result <- list(holdout_noise_risk = holdout_risk, baseline_noise_risk = baseline_risk,
        noise_risk_difference = holdout_risk - baseline_risk,
        noise_risk_ratio = if (is.finite(ratio)) ratio else NA_real_,
        limit = limit, exceeds_limit = exceeds_limit,
@@ -194,6 +206,10 @@ compare_batches <- function(training, holdout, baseline, noise_variance, limit, 
        retained_rank = design$rank, training_rows = nrow(training),
        holdout_rows = nrow(holdout), baseline_rows = nrow(baseline), features = ncol(training),
        noise_variance = noise_variance)
+  if (row_report) {
+    attr(result, "row_variances") <- c(risk(holdout, per_row = TRUE), risk(baseline, per_row = TRUE))
+  }
+  result
 }
 
 nonnegative_argument <- function(text, label, underflow_fix) {
@@ -250,18 +266,65 @@ print_comparison <- function(result, json, details) {
               result$training_rows, result$holdout_rows, result$baseline_rows))
 }
 
+row_report_fields <- c("Comparison group", "Prediction variance from training noise",
+                       "Training noise variance", "Variance units", "Retained rank")
+
+write_row_report <- function(rows, path, format) {
+  path <- path.expand(path)
+  temporary <- tempfile(".row-report-", tmpdir = dirname(path))
+  on.exit(unlink(temporary))
+  columns <- lapply(rows, function(values) {
+    if (is.character(values)) values else
+      trimws(formatC(values, digits = 12L, format = "g", decimal.mark = "."))
+  })
+  if (format == "csv") {
+    quote_csv <- function(values) paste0('"', gsub('"', '""', values, fixed = TRUE), '"')
+    text_columns <- vapply(rows, is.character, FALSE)
+    columns[text_columns] <- lapply(columns[text_columns], quote_csv)
+    lines <- c(paste(quote_csv(names(rows)), collapse = ","),
+               do.call(paste, c(unname(columns), sep = ",")))
+  } else {
+    escape_cell <- function(values) {
+      values <- gsub("&", "&amp;", values, fixed = TRUE)
+      values <- gsub("<", "&lt;", values, fixed = TRUE)
+      values <- gsub(">", "&gt;", values, fixed = TRUE)
+      values <- gsub("\\", "&#92;", values, fixed = TRUE)
+      gsub("([][_*~|\x60])", "\\\\\\1", values)
+    }
+    table_row <- function(columns) {
+      paste0("| ", do.call(paste, c(unname(columns), sep = " | ")), " |")
+    }
+    lines <- c(table_row(as.list(escape_cell(names(rows)))),
+               table_row(as.list(rep("---", ncol(rows)))),
+               table_row(lapply(columns, escape_cell)))
+  }
+  withCallingHandlers({
+    out <- file(temporary, "wb")
+    tryCatch({
+      if (format == "csv") writeBin(as.raw(c(239L, 187L, 191L)), out)
+      writeLines(enc2utf8(lines), out, sep = if (format == "csv") "\r\n" else "\n", useBytes = TRUE)
+    }, finally = close(out))
+    file.rename(temporary, path)
+  }, warning = function(warning) {
+    stop("cannot write --rows ", encodeString(path, quote = "'"),
+         ". Use a writable output file. ", conditionMessage(warning), call. = FALSE)
+  })
+}
+
 comparison_main <- function(args, usage) {
   positional <- character()
   options <- list()
+  value_options <- c("--baseline", "--limit", "--rows", "--keys", "--response-unit")
   while (length(args)) {
     arg <- args[1L]
     args <- args[-1L]
-    if (arg %in% c("--baseline", "--limit", "--json", "--details")) {
+    if (arg %in% c(value_options, "--json", "--details")) {
       if (!is.null(options[[arg]])) stop(arg, " may only be supplied once.", call. = FALSE)
       options[[arg]] <- TRUE
-      if (arg %in% c("--baseline", "--limit")) {
+      if (arg %in% value_options) {
         if (!length(args) || startsWith(args[1L], "--")) {
-          stop(arg, " requires ", if (arg == "--baseline") "a FILE." else "a VALUE.", call. = FALSE)
+          stop(arg, " requires ", if (arg %in% c("--baseline", "--rows")) "a FILE." else "a VALUE.",
+               call. = FALSE)
         }
         options[[arg]] <- args[1L]
         args <- args[-1L]
@@ -284,11 +347,56 @@ comparison_main <- function(args, usage) {
   } else 1
   limit <- if (is.null(options[["--limit"]])) NA_real_ else
     nonnegative_argument(options[["--limit"]], "--limit", "Use 0 or a representable limit.")
+  row_path <- options[["--rows"]]
+  row_keys <- options[["--keys"]]
+  response_unit <- options[["--response-unit"]]
+  if (!is.null(row_path)) {
+    row_format <- tolower(tools::file_ext(row_path))
+    if (!row_format %in% c("csv", "md")) {
+      stop("--rows requires an output path ending in .csv or .md.", call. = FALSE)
+    }
+    if (is.null(row_keys)) stop("--rows requires --keys with the column names to keep.", call. = FALSE)
+    row_keys <- trimws(strsplit(paste0(row_keys, ","), ",", fixed = TRUE)[[1L]])
+    if (any(!nzchar(row_keys)) || anyDuplicated(tolower(row_keys))) {
+      stop("--keys needs distinct, nonempty column names separated by commas.", call. = FALSE)
+    }
+    reserved <- row_keys[tolower(row_keys) %in% tolower(row_report_fields)]
+    if (length(reserved)) {
+      stop("--keys name ", encodeString(reserved[1L], quote = "'"),
+           " is reserved in the row report. Rename the input key column.", call. = FALSE)
+    }
+    if (!is.null(response_unit)) {
+      response_unit <- trimws(response_unit)
+      if (!nzchar(response_unit) || grepl("[\r\n]", response_unit)) {
+        stop("--response-unit needs a unit on one line, such as packs.", call. = FALSE)
+      }
+    }
+    inputs <- c(positional[1:2], options[["--baseline"]])
+    if (normalizePath(row_path, mustWork = FALSE) %in% normalizePath(inputs, mustWork = FALSE)) {
+      stop("--rows would overwrite an input file. Choose a different output path.", call. = FALSE)
+    }
+  } else if (!is.null(row_keys) || !is.null(response_unit)) {
+    stop("--keys and --response-unit are used with --rows.", call. = FALSE)
+  }
   training <- read_feature_csv(positional[1L])
-  holdout <- read_feature_csv(positional[2L], colnames(training), allow_extra = TRUE)
-  baseline <- read_feature_csv(options[["--baseline"]], colnames(training), allow_extra = TRUE)
-  result <- compare_batches(training, holdout, baseline, noise_variance, limit, positional[1L])
-  print_comparison(result, isTRUE(options[["--json"]]), isTRUE(options[["--details"]]))
+  holdout <- read_feature_csv(positional[2L], colnames(training), allow_extra = TRUE, row_keys = row_keys)
+  baseline <- read_feature_csv(options[["--baseline"]], colnames(training), allow_extra = TRUE, row_keys = row_keys)
+  result <- compare_batches(training, holdout, baseline, noise_variance, limit, positional[1L],
+                            row_report = !is.null(row_path))
+  if (!is.null(row_path)) {
+    keys <- rbind(attr(holdout, "row_keys"), attr(baseline, "row_keys"))
+    units <- if (is.null(response_unit)) "squared response units" else paste0("(", response_unit, ")^2")
+    fields <- list(rep(c("holdout", "baseline"), c(nrow(holdout), nrow(baseline))),
+                   attr(result, "row_variances"), noise_variance, units, result$retained_rank)
+    rows <- data.frame(keys, setNames(fields, row_report_fields), check.names = FALSE)
+    write_row_report(rows, row_path, row_format)
+  }
+  json <- isTRUE(options[["--json"]])
+  details <- isTRUE(options[["--details"]])
+  print_comparison(result, json, details)
+  if (!is.null(row_path) && !json && !details) {
+    cat("Wrote row report to ", encodeString(row_path), ".\n", sep = "")
+  }
 }
 
 main <- function(args) {
@@ -322,6 +430,9 @@ main <- function(args) {
       "",
       "Comparison uses the training feature columns in both batches and skips",
       "extra columns in the holdout and baseline. Omit K in comparison mode.",
+      "Use --rows FILE.csv or --rows FILE.md with --keys COL1,COL2 to save",
+      "per-row variances with the listed key columns from both batches.",
+      "Use --response-unit UNIT to label squared units (for example, packs).",
       "--limit compares the holdout risk to a finite nonnegative variance.",
       "--json prints one comparison record with all fields.",
       "",
@@ -330,6 +441,9 @@ main <- function(args) {
     return(invisible(NULL))
   }
   if ("--baseline" %in% args) return(comparison_main(args, comparison_usage))
+  if (any(args %in% c("--rows", "--keys", "--response-unit"))) {
+    stop("--rows, --keys and --response-unit require comparison mode with --baseline.", call. = FALSE)
+  }
   details <- "--details" %in% args
   args <- args[args != "--details"]
   if (length(args) < 3L || length(args) > 4L) {

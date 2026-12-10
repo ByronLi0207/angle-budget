@@ -2,7 +2,7 @@ nonzero_numeric_literal <- function(text) {
   grepl("^[+-]?(?:0[xX][0-9A-Fa-f.]*[1-9A-Fa-f]|[0-9.]*[1-9])", text, perl = TRUE)
 }
 
-read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE) {
+read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_keys = NULL) {
   file_label <- encodeString(path)
   invalid <- function(line, column, reason) {
     stop(sprintf("%s: line %d, column %s: %s", file_label, line, column, reason),
@@ -18,7 +18,7 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE) {
   )
   bad_encoding <- match(FALSE, validUTF8(lines))
 
-  parse_record <- function(line, use_bytes = FALSE) {
+  parse_record <- function(line, use_bytes = FALSE, keep_spaces = FALSE) {
     # A leading comma and the contiguous match anchor give each field a
     # delimiter, including empty and trailing fields.
     record <- paste0(",", lines[line])
@@ -32,10 +32,15 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE) {
       invalid(line, length(fields) + 1L,
               "invalid CSV quoting. Use one line per record and write a literal quote as two quotes inside a field.")
     }
-    fields <- trimws(substring(fields, 2L))
+    raw_fields <- substring(fields, 2L)
+    fields <- trimws(raw_fields)
     quoted <- startsWith(fields, '"')
     contents <- substring(fields[quoted], 2L, nchar(fields[quoted]) - 1L)
     fields[quoted] <- gsub('""', '"', contents, fixed = TRUE)
+    if (keep_spaces) {
+      fields[!quoted] <- raw_fields[!quoted]
+      return(fields)
+    }
     trimws(fields)
   }
 
@@ -67,6 +72,14 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE) {
     invalid(header_line, column_label(extra),
             "unexpected feature. Remove metadata or include the numeric feature in both files.")
   }
+  if (length(row_keys)) {
+    key_positions <- match(tolower(row_keys), keys)
+    missing_key <- match(TRUE, is.na(key_positions))
+    if (!is.na(missing_key)) {
+      invalid(header_line, encodeString(row_keys[missing_key], quote = "'"),
+              "missing row key. Add this column to both batch files or revise --keys.")
+    }
+  }
   columns <- sort(positions)
   output_order <- match(positions, columns)
 
@@ -77,6 +90,9 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE) {
   }
   if (!length(data_lines)) invalid(header_line + 1L, 1L, "missing feature rows. Add data after the header.")
   result <- matrix(0, length(data_lines), length(expected), dimnames = list(NULL, expected))
+  if (length(row_keys)) {
+    key_values <- matrix("", length(data_lines), length(row_keys), dimnames = list(NULL, row_keys))
+  }
   integer <- "(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[0-9]+)"
   number <- paste0(
     "\\A[+-]?(?:", integer, "(?:\\.[0-9]*)?|\\.[0-9]+)",
@@ -102,14 +118,14 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE) {
   batch_size <- max(1L, min(4096L, 65536L %/% length(header)))
   for (start in seq.int(1L, length(data_lines), by = batch_size)) {
     rows <- start:min(start + batch_size - 1L, length(data_lines))
-    plain <- parse_plain(lines[data_lines[rows]])
+    plain <- if (!length(row_keys)) parse_plain(lines[data_lines[rows]])
     if (!is.null(plain)) {
       result[rows, ] <- plain[, output_order, drop = FALSE]
       next
     }
     for (row in rows) {
       line <- data_lines[row]
-      fields <- parse_record(line)
+      fields <- parse_record(line, keep_spaces = length(row_keys) > 0L)
       width <- length(fields)
       if (width < length(header)) {
         invalid(line, column_label(width + 1L),
@@ -120,7 +136,16 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE) {
       if (width > length(header)) {
         invalid(line, length(header) + 1L, "unexpected field. Match the header width and quote numbers containing commas.")
       }
-      fields <- fields[columns]
+      if (length(row_keys)) {
+        values <- fields[key_positions]
+        blank_key <- match("", trimws(values))
+        if (!is.na(blank_key)) {
+          invalid(line, column_label(key_positions[blank_key]),
+                  "empty row key. Fill in the original key or remove the incomplete row.")
+        }
+        key_values[row, ] <- values
+      }
+      fields <- trimws(fields[columns])
       bad_number <- match(FALSE, grepl(number, fields, perl = TRUE))
       if (!is.na(bad_number)) {
         field <- fields[bad_number]
@@ -147,5 +172,6 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE) {
       result[row, ] <- values[output_order]
     }
   }
+  if (length(row_keys)) attr(result, "row_keys") <- as.data.frame(key_values, optional = TRUE)
   result
 }

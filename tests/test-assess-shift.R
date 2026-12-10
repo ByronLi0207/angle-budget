@@ -391,6 +391,107 @@ run_tests <- function() {
   close_to(as.numeric(decimal[["holdout_noise_risk"]]), 0.015129)
   stopifnot(decimal[["exceeds_limit"]] == "false")
   cat("PASS comparison rejects malformed thousands groups in required numeric fields\n")
+
+  writeLines(c(" SKU , current , Store_ID , FLOW , week_start , note",
+               'sCrème,1,007,3,2026-10-05,"held, back"', "",
+               'B|04,5,008,3,10/12/2026,'),
+             "keyed holdout.csv", useBytes = TRUE)
+  writeLines(c("Week_Start,Flow,Sku,Current,Store_ID",
+               '2026-10-19,"1,250","  C,""03""  ",1250,009',
+               '10/26/2026,2,D04,2,010'), "keyed baseline.csv")
+  row_flags <- c("--keys", "week_start,store_id,sku", "--response-unit", "packs")
+  export <- function(path, holdout = "keyed holdout.csv", baseline = "keyed baseline.csv",
+                     training = "rank one.csv", variance = "2", flags = row_flags) {
+    compare(baseline = baseline, holdout = holdout, training = training, variance = variance,
+            flags = c(flags, "--rows", path))
+  }
+  csv <- "row report.csv"
+  row_summary <- export(csv)
+  if (!is.null(attr(row_summary, "status"))) stop(paste(row_summary, collapse = "\n"))
+  stopifnot(identical(head(row_summary, -1L),
+                      compare(baseline = "keyed baseline.csv", holdout = "keyed holdout.csv",
+                              variance = "2")),
+            identical(tail(row_summary, 1L), 'Wrote row report to row report.csv.'),
+            identical(readBin(csv, "raw", 3L), as.raw(c(239, 187, 191))))
+  report_rows <- read.csv(csv, check.names = FALSE, colClasses = "character", fileEncoding = "UTF-8-BOM")
+  stopifnot(identical(names(report_rows), c(
+    "week_start", "store_id", "sku", "Comparison group", "Prediction variance from training noise",
+    "Training noise variance", "Variance units", "Retained rank"
+  )),
+    identical(report_rows$week_start, c("2026-10-05", "10/12/2026", "2026-10-19", "10/26/2026")),
+    identical(report_rows$store_id, c("007", "008", "009", "010")),
+    identical(report_rows$sku, c("sCrème", "B|04", '  C,"03"  ', "D04")),
+    identical(report_rows[["Comparison group"]], rep(c("holdout", "baseline"), each = 2L)),
+    all(report_rows[["Training noise variance"]] == "2"),
+    all(report_rows[["Variance units"]] == "(packs)^2"),
+    all(report_rows[["Retained rank"]] == "1")
+  )
+  # On the identifiable line, a = (Flow + Current) / 2 and the slope
+  # variance is 2 / (1^2 + 2^2 + 3^2), even for points off that line.
+  row_values <- as.numeric(report_rows[["Prediction variance from training noise"]])
+  close_to(row_values, 2 * c(2, 4, 1250, 2)^2 / 14)
+  cat("PASS row CSV preserves keys, batch order and parameters and agrees with scalar least squares\n")
+
+  markdown <- "row report.md"
+  stopifnot(is.null(attr(export(markdown), "status")))
+  table_lines <- readLines(markdown, encoding = "UTF-8")
+  stopifnot(length(table_lines) == 6L,
+            grepl("| week\\_start | store\\_id | sku | Comparison group |", table_lines[1L], fixed = TRUE),
+            grepl("| 10/12/2026 | 008 | B\\|04 | holdout |", table_lines[4L], fixed = TRUE))
+  zero_summary <- export(csv, variance = "0",
+                         flags = c("--keys", "week_start,store_id,sku", "--json"))
+  zero_rows <- read.csv(csv, check.names = FALSE, fileEncoding = "UTF-8-BOM")
+  stopifnot(length(zero_summary) == 1L, grepl('"holdout_noise_risk":0', zero_summary, fixed = TRUE),
+            all(zero_rows[["Prediction variance from training noise"]] == 0),
+            all(zero_rows[["Variance units"]] == "squared response units"))
+  cat("PASS row report renders a Markdown table and CSV keeps JSON stdout and zero noise intact\n")
+
+  writeLines(c("Batch,Flow,Current", "0009,01,1", "0010,002,2"), "batch keys.csv")
+  batch_summary <- export(csv, holdout = "batch keys.csv", baseline = "batch keys.csv",
+                          flags = c("--keys", "Batch,Flow"))
+  stopifnot(is.null(attr(batch_summary, "status")))
+  batch_rows <- read.csv(csv, check.names = FALSE, colClasses = "character", fileEncoding = "UTF-8-BOM")
+  stopifnot(identical(batch_rows$Batch, rep(c("0009", "0010"), 2)),
+            identical(batch_rows$Flow, rep(c("01", "002"), 2)))
+  cat("PASS row report keeps batch codes and numeric keys as original text\n")
+
+  writeLines(c("week_start,store_id,sku,Flow,Current",
+               "2026-10-05,001,A01,35,37", "2026-10-05,001,A02,70,74", "2026-10-05,001,A03,0,0"),
+             "keyed aligned.csv")
+  refined_summary <- export(csv, holdout = "keyed aligned.csv", baseline = "keyed aligned.csv",
+                            training = "weak tall.csv", variance = "1")
+  stopifnot(is.null(attr(refined_summary, "status")))
+  refined_rows <- read.csv(csv, check.names = FALSE, fileEncoding = "UTF-8-BOM")
+  close_to(refined_rows[["Prediction variance from training noise"]], rep(c(1, 4, 0) / 5, 2))
+  cat("PASS row report keeps distinct variances for nearly dependent full-rank features\n")
+
+  writeLines(c("week_start,store_id,Flow,Current", "2026-10-05,A41,1,2"), "missing key.csv")
+  writeLines(c("week_start,store_id,sku,Flow,Current", "", "2026-10-05,A41, ,1,2"),
+             "blank key.csv")
+  input_before <- readLines("keyed holdout.csv")
+  row_errors <- list(
+    list(export("invalid.txt"), "--rows.*\\.csv.*\\.md"),
+    list(export("invalid.csv", flags = character()), "--rows.*--keys"),
+    list(export("invalid.csv", flags = c("--keys", "sku,")), "--keys.*nonempty"),
+    list(export("invalid.csv", flags = c("--keys", "sku,SKU")), "--keys.*distinct"),
+    list(export("invalid.csv", flags = c("--keys", "Comparison group")), "--keys.*reserved"),
+    list(export("invalid.csv", flags = c("--keys", "sku", "--response-unit", " ")),
+         "--response-unit.*unit"),
+    list(export("invalid.csv", holdout = "missing key.csv"), "missing key.csv.*line 1, column 'sku'.*missing.*key"),
+    list(export("invalid.csv", baseline = "blank key.csv"), "blank key.csv.*line 3, column 3.*sku.*key.*Fill"),
+    list(export("keyed holdout.csv"), "--rows.*input.*different"),
+    list(export("nonexistent/invalid.csv"), "--rows.*nonexistent/invalid.csv.*writable"),
+    list(invoke(flags = c("--rows", "invalid.csv")), "--rows.*--baseline")
+  )
+  for (diagnostic in row_errors) {
+    if (!identical(attr(diagnostic[[1L]], "status"), 1L) ||
+        !any(grepl(diagnostic[[2L]], diagnostic[[1L]]))) {
+      stop("Expected ", diagnostic[[2L]], " but got ", paste(diagnostic[[1L]], collapse = "\n"))
+    }
+  }
+  stopifnot(!file.exists("invalid.csv"), !file.exists("invalid.txt"),
+            identical(input_before, readLines("keyed holdout.csv")))
+  cat("PASS row report errors locate missing keys and protect input files\n")
 }
 
 run_tests()
