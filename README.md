@@ -2,6 +2,8 @@
 
 If you use minimum-norm linear regression, this tool shows how much training noise affects predictions on a new batch and how a change in the main feature directions can raise that variance.
 
+[Open the formula demo](https://byronli0207.github.io/angle-budget/).
+
 ## Install
 
 Install R and run these commands from a terminal.
