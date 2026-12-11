@@ -574,12 +574,8 @@ run_tests <- function() {
   near_report_number(weekly[["Training-noise variance"]], c(0.25, 1250.5, 4.5, 6.75, 8.5, 1250.5, 0.5))
   cat("PASS weekly CSV joins every row in source order with forecasts, actuals and signed errors\n")
 
-  # The four week/group pairs have errors (20, -30), (1, -4), (30, 0.5), and (1.5).
   weekly_dates <- rep(c("2026-10-05", "2026-10-12"), each = 2L)
   weekly_groups <- rep(c("Promotion", "Regular"), 2L)
-  expected_rows <- c(2, 2, 2, 1)
-  expected_variance <- c(5.625, 629.5, 0.375, 1250.5)
-  expected_rmse <- c(sqrt(650), sqrt(8.5), sqrt(450.125), 1.5)
   summary_measures <- c("Rows", "Average training-noise variance", "RMSE", "Net error (%)")
 
   check_weekly_output(weekly_report(output_md, flags = top_two), output_md)
@@ -598,10 +594,11 @@ run_tests <- function() {
             sum(grepl("(packs)^2", weekly_markdown, fixed = TRUE)) == 1L,
             any(grepl("Largest errors", weekly_markdown, fixed = TRUE)),
             any(grepl("Largest variances", weekly_markdown, fixed = TRUE)))
-  near_report_number(summary_table[, 3L], expected_rows)
-  near_report_number(summary_table[, 4L], expected_variance)
-  near_report_number(summary_table[, 5L], expected_rmse)
-  near_report_number(summary_table[, 6L], 100 * c(-10 / 110, -3 / 113, 30.5 / 1016.5, 1.5 / 16.5))
+  # The four week/group pairs have errors (20, -30), (1, -4), (30, 0.5), and (1.5).
+  stopifnot(identical(summary_table[, 3L], c("2", "2", "2", "1")),
+            identical(summary_table[, 4L], c("5.6", "629.5", "0.4", "1250.5")),
+            identical(summary_table[, 5L], c("25.5", "2.9", "21.2", "1.5")),
+            identical(summary_table[, 6L], c("-9.1", "-2.7", "3", "9.1")))
   error_columns <- c("week_start", "Group", "store_id", "sku", "Signed error")
   variance_columns <- c("week_start", "Group", "store_id", "sku", "Training-noise variance")
   error_table <- markdown_table(error_columns, 2L)
@@ -624,7 +621,7 @@ run_tests <- function() {
   c_path <- file.path("weekly reports", "weekly C.csv")
   check_weekly_output(report_in_c_locale(c_path), c_path)
   stopifnot(identical(readBin(c_path, "raw", file.size(c_path)), output_bytes))
-  cat("PASS weekly Markdown reports signed rankings and net error, and CSV is byte-identical under C locale\n")
+  cat("PASS weekly Markdown rounds the summary and keeps signed rankings, and CSV is byte-identical under C locale\n")
 
   default_keys <- sprintf("2026-10-05,009,Default%02d", 1:12)
   writeLines(c(weekly_header, paste0(default_keys, ",holdout,", 12:1, ",(packs)^2")), "default rows.csv")

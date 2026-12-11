@@ -149,18 +149,23 @@ escape_markdown_cell <- function(values) {
   gsub("([][_*~|\x60])", "\\\\\\1", values)
 }
 
-markdown_table_lines <- function(rows) {
+markdown_table_lines <- function(rows, format_number = report_number) {
   table_row <- function(columns) {
     paste0("| ", do.call(paste, c(unname(columns), sep = " | ")), " |")
   }
   columns <- lapply(rows, function(values) {
-    if (is.character(values)) escape_markdown_cell(values) else report_number(values)
+    if (is.character(values)) escape_markdown_cell(values) else format_number(values)
   })
   c(table_row(as.list(escape_markdown_cell(names(rows)))),
     table_row(as.list(rep("---", ncol(rows)))), table_row(columns))
 }
 
 weekly_markdown_lines <- function(tables, rows_path, outcomes_path, top) {
+  format_number <- function(values) {
+    rounded <- round(values, digits = 1L)
+    rounded[rounded == 0] <- 0  # Avoid displaying negative zero.
+    report_number(rounded)
+  }
   lines <- c("# Weekly forecast report", "",
              sprintf("Inputs are %s and %s.", escape_markdown_cell(basename(rows_path)),
                      escape_markdown_cell(basename(outcomes_path))), "",
@@ -170,7 +175,8 @@ weekly_markdown_lines <- function(tables, rows_path, outcomes_path, top) {
              "With positive total actuals, positive net error means overforecasting. NA marks an undefined percentage.",
              sprintf("Each list shows up to %d rows.", top))
   for (section in names(tables)) {
-    lines <- c(lines, "", paste("##", section), "", markdown_table_lines(tables[[section]]))
+    lines <- c(lines, "", paste("##", section), "",
+               markdown_table_lines(tables[[section]], format_number))
   }
   lines
 }

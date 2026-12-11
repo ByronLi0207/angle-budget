@@ -124,8 +124,6 @@ Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/lin
 
 ## Save a row report
 
-The README command prints [command help](#get-command-help). To save the report, run the full command below.
-
 Use the bundled `examples/demand-*.csv` files for this example. They model weekly pack sales. The lag is in packs, and the planned promotion flag is 0 or 1. This example supplies a training-noise variance of 144 packs squared.
 
 ```sh
@@ -176,16 +174,16 @@ Wrote weekly report to weekly-review.md.
 
 The README command writes the same tables to `weekly.md` in the repository root.
 
-The report lists the input files, units, and list size above the tables. RMSE is in packs and average training-noise variance is in packs squared. Net error is 100 times the total signed error divided by total actuals for each week and group. With positive total actuals, positive net error means overforecasting. `NA` marks an undefined percentage.
+The report lists the input files, units, and list size above the tables. Markdown tables show up to one decimal place. RMSE is in packs and average training-noise variance is in packs squared. Net error is 100 times the total signed error divided by total actuals for each week and group. With positive total actuals, positive net error means overforecasting. `NA` marks an undefined percentage.
 
 | week\_start | Group | Rows | Average training-noise variance | RMSE | Net error (%) |
 | --- | --- | --- | --- | --- | --- |
-| 2026-11-23 | Promotion | 18 | 29.6626678572 | 27.3211354897 | -0.299005232592 |
-| 2026-11-23 | Regular | 18 | 6.39194983097 | 36.3142151536 | -0.648995230276 |
-| 2026-11-30 | Promotion | 18 | 34.0843833534 | 18.5876302954 | -0.125 |
-| 2026-11-30 | Regular | 18 | 6.01475220874 | 47.5955179963 | 0.789134228697 |
+| 2026-11-23 | Promotion | 18 | 29.7 | 27.3 | -0.3 |
+| 2026-11-23 | Regular | 18 | 6.4 | 36.3 | -0.6 |
+| 2026-11-30 | Promotion | 18 | 34.1 | 18.6 | -0.1 |
+| 2026-11-30 | Regular | 18 | 6 | 47.6 | 0.8 |
 
-**Largest errors** ranks by absolute error and shows forecast minus actual. The first row is `2026-11-30`, `002`, `SKU-COFFEE-340G` at +132 packs. The first row under **Largest variances** is `11/30/2026`, `019`, `SKU-PASTA-500G` at 68.9519421888 packs squared. Each list covers the full export, with up to 10 rows. Add `--top N` to change the size. Ties follow the order in the row report.
+**Largest errors** ranks by absolute error and shows forecast minus actual. The first row is `2026-11-30`, `002`, `SKU-COFFEE-340G` at +132 packs. The first row under **Largest variances** is `11/30/2026`, `019`, `SKU-PASTA-500G` at 69 packs squared. Each list covers the full export, with up to 10 rows. Add `--top N` to change the size. Ties follow the order in the row report.
 
 - For your own data, make the first CSV with `--rows row-review.csv --keys week_start,store_id,sku --response-unit packs` in the batch comparison above. Export `forecast_packs` and `actual_packs` for those same three keys in the second CSV. Keep one row for each key in both files.
 - Headers can differ in case and surrounding spaces. Dates can use `YYYY-MM-DD`, `YYYY/MM/DD`, or month-first `M/D/YYYY`. Store and SKU codes match as case-sensitive text after trimming outer spaces. The lists keep the original keys from the row report.
