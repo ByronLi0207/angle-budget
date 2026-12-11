@@ -105,3 +105,4 @@ Rscript --vanilla ../scripts/assess-shift.R bikes-training.csv bikes-adverse.csv
 The adverse days have higher training-noise variance. The clear days have higher observed RMSE. Use both columns when reviewing the fit, and check the day counts before drawing conclusions.
 
 Another worked case: [New York air quality by month](case-air-quality.md) compares August and September ozone batches.
+A third worked case: [Mauna Loa carbon dioxide](case-co2-mauna-loa.md) compares predictions two and ten years past the training years.
