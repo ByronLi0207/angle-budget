@@ -23,6 +23,7 @@ test:
 	$(R) --vanilla tests/test-study.R
 	$(NODE) tests/browser-parity.cjs
 	$(R) --vanilla tests/test-assess-shift.R
+	$(R) --vanilla tests/test-export-model.R
 
 reproduce:
 	mkdir -p "$(OUTPUT_DIR)"

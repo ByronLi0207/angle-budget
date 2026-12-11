@@ -3,7 +3,7 @@ nonzero_numeric_literal <- function(text) {
 }
 
 read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_keys = NULL,
-                             report_input = FALSE, text_columns = character()) {
+                             report_input = FALSE, text_columns = character(), allow_empty = FALSE) {
   file_label <- encodeString(path)
   invalid <- function(line, column, reason) {
     stop(sprintf("%s: line %d, column %s: %s", file_label, line, column, reason),
@@ -97,7 +97,9 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_key
     # A blank one-column record can be a missing value from an export.
     data_lines <- seq.int(header_line + 1L, length(lines))
   }
-  if (!length(data_lines)) invalid(header_line + 1L, 1L, "missing feature rows. Add data after the header.")
+  if (!length(data_lines) && !allow_empty) {
+    invalid(header_line + 1L, 1L, "missing feature rows. Add data after the header.")
+  }
   result <- matrix(0, length(data_lines), length(expected), dimnames = list(NULL, expected))
   text_values <- matrix("", length(data_lines), length(text_names), dimnames = list(NULL, text_names))
   integer <- "(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[0-9]+)"
@@ -123,7 +125,8 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_key
 
   # Bound the temporary field vectors even when an export has many columns.
   batch_size <- max(1L, min(4096L, 65536L %/% length(header)))
-  for (start in seq.int(1L, length(data_lines), by = batch_size)) {
+  starts <- if (length(data_lines)) seq.int(1L, length(data_lines), by = batch_size) else integer()
+  for (start in starts) {
     rows <- start:min(start + batch_size - 1L, length(data_lines))
     plain <- if (!length(text_names)) parse_plain(lines[data_lines[rows]])
     if (!is.null(plain)) {

@@ -180,9 +180,9 @@ report_number <- function(values) {
   trimws(formatC(values, digits = 12L, format = "g", decimal.mark = "."))
 }
 
-report_csv_lines <- function(rows) {
+report_csv_lines <- function(rows, format_number = report_number) {
   quote_csv <- function(values) paste0('"', gsub('"', '""', values, fixed = TRUE), '"')
-  columns <- lapply(rows, function(values) if (is.character(values)) quote_csv(values) else report_number(values))
+  columns <- lapply(rows, function(values) if (is.character(values)) quote_csv(values) else format_number(values))
   c(paste(quote_csv(names(rows)), collapse = ","), do.call(paste, c(unname(columns), sep = ",")))
 }
 
@@ -290,23 +290,29 @@ weekly_keep_columns <- function(value) {
 
 weekly_report_main <- function(args) {
   if (length(args) < 3L || any(startsWith(args[1:3], "--"))) {
-    stop("use --weekly-report ROWS.csv OUTCOMES.csv REPORT.md [--top N] [--keep-columns COL1,COL2]. Run with --help.",
+    stop("use --weekly-report ROWS.csv OUTCOMES.csv REPORT.md [OPTIONS] or REPORT.csv [--summary] [OPTIONS]. Run with --help.",
          call. = FALSE)
   }
   options <- list()
   flags <- args[-(1:3)]
   while (length(flags)) {
     flag <- flags[1L]
-    if (!flag %in% c("--top", "--keep-columns", "--group-by", "--holdout-label", "--baseline-label")) {
+    if (!flag %in% c("--summary", "--top", "--keep-columns", "--group-by", "--holdout-label", "--baseline-label")) {
       stop("unknown weekly report option ", flag, ". Run with --help.", call. = FALSE)
     }
     if (!is.null(options[[flag]])) stop(flag, " may only be supplied once.", call. = FALSE)
+    if (flag == "--summary") {
+      options[[flag]] <- TRUE
+      flags <- flags[-1L]
+      next
+    }
     if (length(flags) < 2L || startsWith(flags[2L], "--")) {
       stop(flag, " requires a value. Run with --help.", call. = FALSE)
     }
     options[[flag]] <- flags[2L]
     flags <- flags[-(1:2)]
   }
+  summary_csv <- isTRUE(options[["--summary"]])
   top <- 10L
   if (!is.null(options[["--top"]])) {
     value <- options[["--top"]]
@@ -340,6 +346,7 @@ weekly_report_main <- function(args) {
     breakdown_label <- weekly_column_label(group_by)
     if (!nzchar(breakdown_label)) breakdown_label <- "Outcome group"
     reserved <- c(weekly_reserved_columns, "Week", "Rows", "RMSE", "WAPE (%)")
+    if (summary_csv) reserved <- c(reserved, "Batch", "RMSE (packs)")
     if (breakdown_label %in% weekly_column_label(reserved)) {
       breakdown_label <- paste("Outcome", tolower(breakdown_label))
     }
@@ -351,6 +358,9 @@ weekly_report_main <- function(args) {
   }
   path <- path.expand(args[3L])
   format <- tolower(tools::file_ext(path))
+  if (summary_csv && format != "csv") {
+    stop("--summary needs an output path ending in .csv.", call. = FALSE)
+  }
   if (!(format %in% c("csv", "md"))) {
     stop("weekly report needs an output path ending in .csv or .md.", call. = FALSE)
   }
@@ -358,8 +368,12 @@ weekly_report_main <- function(args) {
     stop("weekly report would overwrite an input file. Choose a different output path.", call. = FALSE)
   }
   review <- weekly_review(args[1L], args[2L], keep, group_by, labels)
-  summary <- weekly_summary(review)
-  lines <- if (format == "csv") report_csv_lines(review$detail) else {
+  summary <- weekly_summary(review, if (summary_csv) breakdown_label)
+  lines <- if (summary_csv) {
+    table <- summary[c(names(summary)[1L], "Group", breakdown_label, "Rows", "RMSE", "WAPE (%)")]
+    names(table)[c(1L, 2L, ncol(table) - 1L)] <- c("Week", "Batch", "RMSE (packs)")
+    report_csv_lines(table)
+  } else if (format == "csv") report_csv_lines(review$detail) else {
     tables <- list("Weekly summary" = summary)
     if (!is.null(breakdown_label)) {
       section <- paste("Weekly summary by", escape_markdown_cell(breakdown_label))
@@ -371,9 +385,19 @@ weekly_report_main <- function(args) {
   }
   write_weekly_report(path, format, lines)
   worst <- which.max(summary$RMSE)
-  conclusion <- sprintf("Highest RMSE is %s packs (%s, %s) across %d matched rows.",
-                        report_number(summary$RMSE[worst]), summary$Group[worst], summary$week_start[worst],
-                        sum(summary$Rows))
+  conclusion <- if (summary_csv) {
+    level <- if (is.null(breakdown_label)) " and batch" else paste0(", batch, and ", breakdown_label)
+    subgroup <- if (!is.null(breakdown_label)) summary[[breakdown_label]][worst]
+    group <- paste(c(summary$Group[worst], subgroup), collapse = ", ")
+    sprintf("Highest RMSE by week%s is %s packs (%s, %s), based on %d of %d matched rows.",
+            level, report_number(summary$RMSE[worst]), group, summary[[1L]][worst], summary$Rows[worst],
+            sum(summary$Rows))
+  } else {
+    sprintf("Highest RMSE is %s packs (%s, %s) across %d matched rows.",
+            report_number(summary$RMSE[worst]), summary$Group[worst], summary$week_start[worst],
+            sum(summary$Rows))
+  }
   writeLines(enc2utf8(conclusion), useBytes = TRUE)
-  cat("Wrote weekly report to ", encodeString(args[3L]), ".\n", sep = "")
+  cat(if (summary_csv) "Wrote weekly summary to " else "Wrote weekly report to ",
+      encodeString(args[3L]), ".\n", sep = "")
 }

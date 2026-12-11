@@ -742,6 +742,41 @@ run_tests <- function() {
             identical(labeled_detail$Group, sub("Baseline", "Regular", weekly$Group, fixed = TRUE)))
   cat("PASS custom weekly labels and availability carry through rankings and keyed UTF-8 CSV exports\n")
 
+  summary_csv <- file.path("weekly reports", "availability summary.csv")
+  summary_flags <- c("--summary", group_flags)
+  summary_result <- weekly_report(summary_csv, grouped_rows, grouped_actuals, summary_flags)
+  Encoding(summary_result) <- "UTF-8"
+  check_weekly_output(summary_result, summary_csv)
+  stopifnot(startsWith(summary_result[1L], "Highest RMSE by week, batch, and Availability is "),
+            grepl(paste0("(", promo_label, ", Out | low, 2026-10-05), based on 2 of 9 matched rows."),
+                  summary_result[1L], fixed = TRUE))
+  summary_export <- with_c_ctype(read_utf8_csv(summary_csv))
+  stopifnot(identical(names(summary_export), c("Week", "Batch", "Availability", "Rows", "RMSE (packs)", "WAPE (%)")))
+  summary_keys <- paste(summary_export$Week, summary_export$Batch, summary_export$Availability)
+  expected_csv_keys <- sub("\\", "", expected_keys, fixed = TRUE)
+  stopifnot(!anyDuplicated(summary_keys), setequal(summary_keys, expected_csv_keys))
+  summary_export <- summary_export[match(expected_csv_keys, summary_keys), ]
+  stopifnot(identical(summary_export$Rows, c("1", "2", "1", "2", "2", "1")))
+  close_to(as.numeric(summary_export[["RMSE (packs)"]]), expected_rmse)
+  close_to(as.numeric(summary_export[["WAPE (%)"]]), expected_wape)
+  summary_c_csv <- file.path("weekly reports", "availability summary C.csv")
+  check_weekly_output(report_in_c_locale(summary_c_csv, grouped_actuals, summary_flags, grouped_rows), summary_c_csv)
+  summary_bytes <- readBin(summary_csv, "raw", file.size(summary_csv))
+  stopifnot(identical(summary_bytes[seq_len(3L)], as.raw(c(239L, 187L, 191L))),
+            identical(which(summary_bytes == as.raw(13L)) + 1L, which(summary_bytes == as.raw(10L))),
+            identical(readBin(summary_c_csv, "raw", file.size(summary_c_csv)), summary_bytes))
+  cat("PASS weekly summary CSV agrees with hand calculations and is byte-identical under C locale\n")
+
+  totals_csv <- "batch totals.csv"
+  totals_result <- weekly_report(totals_csv, grouped_rows, grouped_actuals, c(label_flags, "--summary"))
+  check_weekly_output(totals_result, totals_csv)
+  batch_totals <- read_utf8_csv(totals_csv)
+  stopifnot(startsWith(totals_result[1L], "Highest RMSE by week and batch is "),
+            identical(names(batch_totals), c("Week", "Batch", "Rows", "RMSE (packs)", "WAPE (%)")),
+            identical(batch_totals$Rows, c("3", "3", "2", "1")))
+  close_to(as.numeric(batch_totals[["RMSE (packs)"]]), sqrt(c((400 + 900 + 256) / 3, (9 + 17) / 3, 900.25 / 2, 2.25)))
+  cat("PASS weekly summary CSV totals by week and batch without --group-by\n")
+
   default_keys <- sprintf("2026-10-05,009,Default%02d", 1:12)
   writeLines(c(weekly_header, paste0(default_keys, ",holdout,", 12:1, ",(packs)^2")), "default rows.csv")
   writeLines(c(outcomes_header, paste0(default_keys, ",", 1:12, ",0")), "default outcomes.csv")
@@ -821,6 +856,10 @@ run_tests <- function() {
 
   stopifnot(any(grepl("--weekly-report", help, fixed = TRUE)))
   stopifnot(any(grepl("--keep-columns", help, fixed = TRUE)))
+  stopifnot(any(grepl("--summary", help, fixed = TRUE)))
+  expect_weekly_failure(weekly_report("invalid summary.md", flags = "--summary"), c("--summary", "\\.csv"))
+  expect_weekly_failure(weekly_report(failure_csv, flags = c("--summary", "--summary")), c("--summary", "once"))
+  stopifnot(!file.exists("invalid summary.md"))
   for (top in c("0", "1.5", "not-a-count")) {
     expect_weekly_failure(weekly_report(failure_csv, flags = c("--top", top)), c("--top", "positive integer"))
   }
@@ -857,6 +896,13 @@ run_tests <- function() {
   fallback <- read_utf8_csv(fallback_csv)
   stopifnot(identical(names(fallback), c(names(weekly), "Outcome group")),
             fallback$Group == "Holdout", fallback[["Outcome group"]] == "Local")
+  write_export(c(paste0(outcomes_header, ",Batch"), paste0(input_outcome, ",Local")), bad_actuals)
+  fallback_summary_csv <- "outcome batch summary.csv"
+  check_weekly_output(weekly_report(fallback_summary_csv, simple_rows, bad_actuals,
+                                    c("--group-by", "Batch", "--summary")), fallback_summary_csv)
+  fallback_summary <- read_utf8_csv(fallback_summary_csv)
+  stopifnot(identical(names(fallback_summary), c("Week", "Batch", "Outcome batch", "Rows", "RMSE (packs)", "WAPE (%)")),
+            fallback_summary$Batch == "Holdout", fallback_summary[["Outcome batch"]] == "Local")
   for (flag in c("--group-by", "--holdout-label", "--baseline-label")) {
     stopifnot(any(grepl(flag, help, fixed = TRUE)))
     for (flags in list(flag, c(flag, " "), c(flag, "first", flag, "second"))) {

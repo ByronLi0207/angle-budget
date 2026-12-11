@@ -10,6 +10,37 @@ Follow the [installation steps](../README.md#install) and run the commands from 
 - Use UTF-8 CSVs with headers and one record per line. Match each data row's field count to the header. Use commas to keep empty metadata fields in place, including at the end of a row. Resolve missing feature values. A blank data line in a one-column CSV is a missing value.
 - Use decimal points and quote numbers with thousands commas, such as `"1,024.5"`.
 
+## Export model matrices from a saved R fit
+
+Use a saved full-rank, unweighted `lm` with one numeric response and residual degrees of freedom. Save it with `saveRDS(fit, "demand-fit.rds")`. Keep the fitted model frame (the `lm` default) or set `x = TRUE` when fitting. Use the same formula and factor levels for both batches, with factors as named input columns. Built-in formula terms such as interactions and `poly()` reuse the information from the fit. Use a fit from a source you trust.
+
+Save the training settings as a CSV with `column,center,scale,unit`. Each listed predictor uses `(value - center) / scale`. Use one row per numeric predictor you centered or scaled before fitting. To record the original unit of an unscaled predictor, use center `0` and scale `1`. A file with just the header works when the fit needs no preprocessing outside its formula. Keep the raw predictor names in both batch CSVs. Put the original identifiers in `--keys`. Key values, including dates and leading zeros, travel as text.
+
+The bundled synthetic grocery example has 48 training rows and two 12-row batches. Sales are in packs, prices are in CAD, display time is in days and traffic is in thousands of visits. The first command fits the example and saves its training settings. Run both commands from the repository root.
+
+```sh
+Rscript --vanilla examples/fit-demand-model.R
+Rscript --vanilla scripts/assess-shift.R --export-model demand-fit.rds demand-preprocessing.csv examples/model-promotion.csv examples/model-regular.csv demand-design.tar.gz --keys week_start,store_id,sku --response-unit packs
+```
+
+```text
+Residual variance is 188.77903725496259 (packs)^2.
+Exported 48 training, 12 promotion, and 12 regular rows with 7 model columns.
+Wrote model export to demand-design.tar.gz.
+```
+
+The bundle contains `training.csv`, `promotion.csv`, `regular.csv`, and `fit-summary.md`. The summary records the source files, units, training settings, and residual variance. Each CSV keeps the fitted model column order. The promotion and regular CSVs also keep the selected keys. Import the key columns as Text in Excel to preserve their spelling.
+
+Extract the bundle and pass the printed variance to the row report. Use the value printed for your own fit.
+
+```sh
+mkdir -p demand-design
+tar -xzf demand-design.tar.gz -C demand-design
+Rscript --vanilla scripts/assess-shift.R demand-design/training.csv demand-design/promotion.csv 188.77903725496259 --baseline demand-design/regular.csv --keys week_start,store_id,sku --response-unit packs --rows demand-variances.csv
+```
+
+The first promotion row in `demand-variances.csv` has `9/21/2026`, `002`, and `OAT-1KG`, with a training-noise variance of `214.03279275` packs squared.
+
 ## Choose the direction count and noise variance
 
 - The third argument, `k`, is the positive integer number of leading directions to compare. Start with `1` for one main direction. The tool needs at least `2 * k` singular directions above its default SVD cutoff.
@@ -264,6 +295,26 @@ Start with the stockout rows. The first ranked error keeps the original date, st
 - Use `--holdout-label` and `--baseline-label` to name the batches in the report and terminal output. Quote labels that contain spaces.
 - Use a `.csv` output path for a UTF-8 Excel handoff with the selected column and batch labels on each matched row. Import the original keys as Text to preserve leading zeros and date spellings.
 
+### Save the weekly summary for Excel
+
+Add `--summary` to write weekly totals as CSV. With `--group-by availability`, each row covers one week, batch, and availability value. Without `--group-by`, each row covers a week and batch. The terminal names the level used to find the highest RMSE.
+
+```sh
+Rscript --vanilla scripts/assess-shift.R --weekly-report examples/weekly-rows.csv examples/synthetic-availability-outcomes.csv weekly-summary.csv --group-by availability --holdout-label Promotion --baseline-label Regular --summary
+```
+
+```text
+Highest RMSE by week, batch, and Availability is 311.359117419 packs (Promotion, Stockout, 2026-11-30), based on 4 of 72 matched rows.
+Wrote weekly summary to weekly-summary.csv.
+```
+
+```csv
+"Week","Batch","Availability","Rows","RMSE (packs)","WAPE (%)"
+"2026-11-30","Promotion","Stockout",4,311.359117419,31.8251928021
+```
+
+The CSV orders weeks and batches, then lists each week's subgroup values in their first matched order. WAPE is `NA` when the total actuals for a row are zero or negative.
+
 ## Get command help
 
 Both commands print the usage below and exit with status 0. Invalid arguments or data exit with status 1.
@@ -278,7 +329,8 @@ Estimate prediction variance from training noise on holdout features.
 
 Usage: Rscript --vanilla scripts/assess-shift.R TRAIN.csv HOLDOUT.csv K [NOISE_VARIANCE] [--details]
 Compare: Rscript --vanilla scripts/assess-shift.R TRAIN.csv HOLDOUT.csv [NOISE_VARIANCE] --baseline FILE [--limit VALUE] [--details | --json]
-Weekly report: Rscript --vanilla scripts/assess-shift.R --weekly-report ROWS.csv OUTCOMES.csv REPORT.md [OPTIONS]
+Export a saved fit: Rscript --vanilla scripts/assess-shift.R --export-model FIT.rds PREPROCESS.csv PROMOTION.csv REGULAR.csv BUNDLE.tar.gz --keys COL1,COL2 --response-unit UNIT
+Weekly report: Rscript --vanilla scripts/assess-shift.R --weekly-report ROWS.csv OUTCOMES.csv REPORT [OPTIONS]
 Example: Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1
 
 Supply the actual numeric design matrices as UTF-8 CSVs with headers.
@@ -302,8 +354,11 @@ extra columns in the holdout and baseline. Omit K in comparison mode.
 Use --rows FILE.csv or --rows FILE.md with --keys COL1,COL2 to save
 per-row variances with the listed key columns from both batches.
 Use --response-unit UNIT to label squared units (for example, packs).
+--export-model saves three design CSVs and residual variance in one bundle.
+See the usage guide for the saved fit and preprocessing file.
 --weekly-report joins saved row variances to forecasts and actuals in packs.
 Use .md for a summary and rankings or .csv for all matched rows.
+Add --summary for weekly totals by batch in a CSV, split by --group-by if set.
 --top sets the size of each Markdown ranking (default 10).
 --keep-columns adds selected outcomes columns to the CSV or rankings.
 --group-by COLUMN adds a weekly breakdown by an outcomes column to Markdown.
@@ -327,7 +382,7 @@ open docs/index.html
 The default plot shows this readout.
 
 ```text
-At p = n and a cap of 5.00°, worst-case risk is 359.73, or 85.29× the aligned risk.
+At p = n and a cap of 5.00°, worst-case risk is 359.73, or 85.29× the aligned risk of 4.22.
 ```
 
 Change the angle and test eigenvalue floor or compare risk across model widths.

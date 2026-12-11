@@ -42,7 +42,7 @@ Run these from the cloned repository root.
 | [Build a weekly forecast report](docs/usage.md#build-a-weekly-forecast-report) | `Rscript scripts/assess-shift.R --weekly-report examples/weekly-rows.csv examples/weekly-outcomes.csv weekly.md` |
 | [Read the holdout fields](docs/usage.md#read-the-holdout-fields) | `Rscript scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1 --details` |
 
-The bundled row and weekly examples use different keys. For your own data, see [how to join a row report to forecasts and actuals and export a CSV for Excel](docs/usage.md#build-a-weekly-forecast-report), [run both steps with one set of files](docs/usage.md#run-the-weekly-handoff-from-start-to-finish), or [split weekly errors by availability](docs/usage.md#split-weekly-errors-by-availability).
+The bundled row and weekly examples use different keys. For your own data, see [how to join a row report to forecasts and actuals and export a CSV for Excel](docs/usage.md#build-a-weekly-forecast-report), [run both steps with one set of files](docs/usage.md#run-the-weekly-handoff-from-start-to-finish), [split weekly errors by availability](docs/usage.md#split-weekly-errors-by-availability), or [export model matrices from a saved R fit](docs/usage.md#export-model-matrices-from-a-saved-r-fit).
 
 See the [usage guide](docs/usage.md) for full commands and sample output.
 

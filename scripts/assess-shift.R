@@ -4,6 +4,7 @@ script_dir <- dirname(normalizePath(script, mustWork = TRUE))
 source(file.path(script_dir, "..", "R", "angle-budget.R"))
 source(file.path(script_dir, "feature-csv.R"))
 source(file.path(script_dir, "weekly-report.R"))
+source(file.path(script_dir, "export-model.R"))
 
 leading_gap <- function(values, k, dimension) {
   values[k] - values[k + 1L] > dimension * .Machine$double.eps * values[1L]
@@ -373,8 +374,10 @@ main <- function(args) {
       "",
       paste("Usage:", usage),
       paste("Compare:", comparison_usage),
+      paste("Export a saved fit:", command,
+            "--export-model FIT.rds PREPROCESS.csv PROMOTION.csv REGULAR.csv BUNDLE.tar.gz --keys COL1,COL2 --response-unit UNIT"),
       paste("Weekly report:", command,
-            "--weekly-report ROWS.csv OUTCOMES.csv REPORT.md [OPTIONS]"),
+            "--weekly-report ROWS.csv OUTCOMES.csv REPORT [OPTIONS]"),
       paste("Example:", command, "examples/line-training.csv examples/line-holdout.csv 1"),
       "",
       "Supply the actual numeric design matrices as UTF-8 CSVs with headers.",
@@ -398,8 +401,11 @@ main <- function(args) {
       "Use --rows FILE.csv or --rows FILE.md with --keys COL1,COL2 to save",
       "per-row variances with the listed key columns from both batches.",
       "Use --response-unit UNIT to label squared units (for example, packs).",
+      "--export-model saves three design CSVs and residual variance in one bundle.",
+      "See the usage guide for the saved fit and preprocessing file.",
       "--weekly-report joins saved row variances to forecasts and actuals in packs.",
       "Use .md for a summary and rankings or .csv for all matched rows.",
+      "Add --summary for weekly totals by batch in a CSV, split by --group-by if set.",
       "--top sets the size of each Markdown ranking (default 10).",
       "--keep-columns adds selected outcomes columns to the CSV or rankings.",
       "--group-by COLUMN adds a weekly breakdown by an outcomes column to Markdown.",
@@ -412,6 +418,9 @@ main <- function(args) {
       "Use --details for key=value diagnostics. See README.md for limits."
     ))
     return(invisible(NULL))
+  }
+  if (identical(args[1L], "--export-model")) {
+    return(export_model_main(args[-1L]))
   }
   if (identical(args[1L], "--weekly-report")) {
     return(weekly_report_main(args[-1L]))
