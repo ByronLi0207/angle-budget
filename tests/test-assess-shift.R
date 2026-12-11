@@ -626,11 +626,11 @@ run_tests <- function() {
   cat("PASS weekly reports use Holdout and Baseline in console, CSV and Markdown\n")
   near_report_number(error_table[, 5L], c(30, -30))
   near_report_number(variance_table[, 5L], c(1250.5, 1250.5))
-  report_in_c_locale <- function(path, actuals = outcomes_path, flags = top_two) {
+  report_in_c_locale <- function(path, actuals = outcomes_path, flags = top_two, handoff = row_path) {
     saved_locale <- Sys.getenv("LC_ALL", unset = NA_character_)
     on.exit(if (is.na(saved_locale)) Sys.unsetenv("LC_ALL") else Sys.setenv(LC_ALL = saved_locale))
     Sys.setenv(LC_ALL = "C")
-    weekly_report(path, actuals = actuals, flags = flags)
+    weekly_report(path, handoff = handoff, actuals = actuals, flags = flags)
   }
   dir.create("weekly reports")
   c_path <- file.path("weekly reports", "weekly C.csv")
@@ -672,6 +672,75 @@ run_tests <- function() {
             identical(markdown_table(c("week_start", "Group", summary_measures), 4L, handoff_markdown),
                       summary_table))
   cat("PASS weekly Markdown ranks the same rows and omits fields empty within each ranked table\n")
+
+  grouped_rows <- "grouped variances.csv"
+  grouped_actuals <- "grouped outcomes.csv"
+  grouped_md <- file.path("weekly reports", "availability.md")
+  write_export(c(weekly_header, rows, "",
+                 "2026-10-05,002,E08,holdout,3,(packs)^2",
+                 "10/5/2026,002,H08,baseline,2,(packs)^2"), grouped_rows)
+  grouped_header <- ' Actual_PACKS , sku ," WEEK_START ", FORECAST_PACKS , store_ID , " AVAILABILITY "'
+  availability <- c("In stock", "Out | low", "In stock", "001", "In stock", "In stock", "In stock")
+  write_export(c(grouped_header, "", paste(outcomes, availability, sep = ","),
+                 "74,E08,10/5/2026,90,002, Out | low ",
+                 "0,H08,2026/10/05,3,002,001"), grouped_actuals)
+  promo_label <- if (l10n_info()[["UTF-8"]]) "Caf\u00e9 promo" else "Cafe promo"
+  label_flags <- c("--holdout-label", promo_label, "--baseline-label", "Regular")
+  group_flags <- c("--group-by", " aVAILABILity ", label_flags, top_two)
+  grouped_result <- weekly_report(grouped_md, grouped_rows, grouped_actuals, group_flags)
+  Encoding(grouped_result) <- "UTF-8"
+  check_weekly_output(grouped_result, grouped_md)
+  grouped_markdown <- readLines(grouped_md, encoding = "UTF-8")
+  stopifnot(grepl(paste0("(", promo_label, ", 2026-10-05) across 9 matched rows."),
+                  grouped_result[1L], fixed = TRUE),
+            "## Weekly summary by Availability" %in% grouped_markdown,
+            paste("Batch labels are", promo_label, "for holdout and Regular for baseline.") %in% grouped_markdown)
+  grouped_summary <- markdown_table(c("Week", "Group", "Availability", "Rows", "RMSE", "WAPE (%)"),
+                                    6L, grouped_markdown)
+  expected_keys <- c(paste("2026-10-05", promo_label, c("In stock", "Out \\| low")),
+                     "2026-10-05 Regular 001", "2026-10-05 Regular In stock",
+                     paste("2026-10-12", promo_label, "In stock"), "2026-10-12 Regular 001")
+  actual_keys <- paste(grouped_summary[, 1L], grouped_summary[, 2L], grouped_summary[, 3L])
+  stopifnot(setequal(actual_keys, expected_keys))
+  grouped_summary <- grouped_summary[match(expected_keys, actual_keys), ]
+  stopifnot(identical(grouped_summary[, 4L], c("1", "2", "1", "2", "2", "1")))
+  # In expected_keys order, the errors are (20), (-30, 16), (3), (1, -4), (30, 0.5), and (1.5).
+  expected_rmse <- c(20, sqrt((900 + 256) / 2), 3, sqrt(17 / 2), sqrt(900.25 / 2), 1.5)
+  expected_wape <- 100 * c(20 / 30, 46 / 154, NA, 5 / 113, 30.5 / 1016.5, 1.5 / 16.5)
+  stopifnot(all(abs(as.numeric(grouped_summary[, 5L]) - expected_rmse) < 0.05),
+            grouped_summary[3L, 6L] == "NA",
+            all(abs(as.numeric(grouped_summary[-3L, 6L]) - expected_wape[-3L]) < 0.05))
+  cat("PASS availability groups stay within the original weeks and batches and agree with hand calculations\n")
+
+  labeled_summary <- markdown_table(c("week_start", "Group", summary_measures), 4L, grouped_markdown)
+  grouped_errors <- markdown_table(c(error_columns, "Availability"), 2L, grouped_markdown)
+  stopifnot(identical(labeled_summary[, 2L], rep(c(promo_label, "Regular"), 2L)),
+            identical(unname(grouped_errors[, c(1L, 2L, 3L, 4L, 6L)]),
+                      cbind(c("10/12/2026", "2026-10-05"), rep(promo_label, 2L), rep("007", 2L),
+                            c("Cr\u00e8me\\|A", "D04"), c("In stock", "Out \\| low"))))
+  grouped_csv <- file.path("weekly reports", "availability.csv")
+  group_and_keep <- c(group_flags, "--keep-columns", "Availability")
+  check_weekly_output(weekly_report(grouped_csv, grouped_rows, grouped_actuals, group_and_keep), grouped_csv)
+  grouped_detail <- with_c_ctype(read_utf8_csv(grouped_csv))
+  stopifnot(identical(names(grouped_detail), c(names(weekly), "Availability")),
+            identical(grouped_detail[names(weekly)[1:3]][seq_len(7L), ], weekly[names(weekly)[1:3]]),
+            identical(grouped_detail$Group, c(promo_label, "Regular", promo_label, promo_label,
+                                              "Regular", "Regular", promo_label, promo_label, "Regular")),
+            identical(grouped_detail$Availability, c("In stock", "In stock", "In stock", "Out | low", "In stock",
+                                                     "001", "In stock", "Out | low", "001")))
+  grouped_c_csv <- file.path("weekly reports", "availability C.csv")
+  grouped_c_result <- report_in_c_locale(grouped_c_csv, grouped_actuals, group_and_keep, grouped_rows)
+  Encoding(grouped_c_result) <- "UTF-8"
+  check_weekly_output(grouped_c_result, grouped_c_csv)
+  stopifnot(identical(grouped_c_result[1L], grouped_result[1L]),
+            identical(readBin(grouped_c_csv, "raw", file.size(grouped_c_csv)),
+                      readBin(grouped_csv, "raw", file.size(grouped_csv))))
+  labeled_csv <- "labeled weekly.csv"
+  check_weekly_output(weekly_report(labeled_csv, flags = c("--baseline-label", "Regular")), labeled_csv)
+  labeled_detail <- read_utf8_csv(labeled_csv)
+  stopifnot(identical(names(labeled_detail), names(weekly)),
+            identical(labeled_detail$Group, sub("Baseline", "Regular", weekly$Group, fixed = TRUE)))
+  cat("PASS custom weekly labels and availability carry through rankings and keyed UTF-8 CSV exports\n")
 
   default_keys <- sprintf("2026-10-05,009,Default%02d", 1:12)
   writeLines(c(weekly_header, paste0(default_keys, ",holdout,", 12:1, ",(packs)^2")), "default rows.csv")
@@ -782,6 +851,28 @@ run_tests <- function() {
   expect_weekly_failure(weekly_report(failure_csv, simple_rows, bad_actuals, c("--keep-columns", "Group")),
                         c("--keep-columns", "Group"))
   cat("PASS weekly field selection rejects missing columns, duplicate options and reserved columns\n")
+
+  fallback_csv <- "outcome group.csv"
+  check_weekly_output(weekly_report(fallback_csv, simple_rows, bad_actuals, c("--group-by", "Group")), fallback_csv)
+  fallback <- read_utf8_csv(fallback_csv)
+  stopifnot(identical(names(fallback), c(names(weekly), "Outcome group")),
+            fallback$Group == "Holdout", fallback[["Outcome group"]] == "Local")
+  for (flag in c("--group-by", "--holdout-label", "--baseline-label")) {
+    stopifnot(any(grepl(flag, help, fixed = TRUE)))
+    for (flags in list(flag, c(flag, " "), c(flag, "first", flag, "second"))) {
+      expect_weekly_failure(weekly_report(failure_csv, grouped_rows, grouped_actuals, flags), flag)
+    }
+  }
+  write_export(c("", outcomes_header, input_outcome), bad_actuals)
+  expect_weekly_failure(weekly_report(failure_csv, simple_rows, bad_actuals, c("--group-by", "availability")),
+                        c(bad_actuals, "line 2, column", "availability", "add|supply|include|choose"))
+  write_export(c(paste0(outcomes_header, ",Availability"), "", paste0(input_outcome, '," "')), bad_actuals)
+  expect_weekly_failure(weekly_report(failure_csv, simple_rows, bad_actuals, c("--group-by", "availability")),
+                        c(bad_actuals, "line 3, column", "availability", "blank|empty|missing",
+                          "add |supply |fill |provide |enter |use "))
+  expect_weekly_failure(weekly_report(failure_csv, flags = c("--holdout-label", "regular", "--baseline-label", "Regular")),
+                        c("label", "different|distinct"))
+  cat("PASS weekly grouping and label options explain invalid values and leave existing reports intact\n")
 
   example_file <- function(name) file.path(original_dir, "examples", paste0("demand-", name, ".csv"))
   example_rows <- "example rows.csv"

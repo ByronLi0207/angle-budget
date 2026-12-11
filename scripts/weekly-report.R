@@ -2,6 +2,8 @@
 weekly_key_columns <- c("week_start", "store_id", "sku")
 weekly_variance_column <- "Prediction variance from training noise"
 weekly_group_labels <- c(holdout = "Holdout", baseline = "Baseline")
+weekly_reserved_columns <- c(weekly_key_columns, "Group", "forecast_packs", "actual_packs", "error_packs",
+                             "Training-noise variance", "Variance units", "Signed error")
 
 weekly_dates <- function(values) {
   values <- trimws(values)
@@ -48,11 +50,11 @@ populated_columns <- function(columns) {
   columns[vapply(columns, function(values) any(nzchar(trimws(values))), FALSE)]
 }
 
-weekly_review <- function(rows_path, outcomes_path, keep) {
+weekly_review <- function(rows_path, outcomes_path, keep, group_by, labels) {
   rows <- read_weekly_csv(rows_path, weekly_variance_column, c("Comparison group", "Variance units"))
   outcomes <- read_weekly_csv(outcomes_path, c("forecast_packs", "actual_packs"), text_columns = names(keep))
-  group <- unname(weekly_group_labels[tolower(trimws(rows$keys[["Comparison group"]]))])
-  bad_group <- match(TRUE, is.na(group))
+  group_order <- match(tolower(trimws(rows$keys[["Comparison group"]])), names(labels))
+  bad_group <- match(TRUE, is.na(group_order))
   if (!is.na(bad_group)) {
     rows$invalid(bad_group, "'Comparison group'", "invalid group. Use holdout or baseline from the row report.")
   }
@@ -88,23 +90,39 @@ weekly_review <- function(rows_path, outcomes_path, keep) {
                      "absolute error is too large. Check that both counts are in packs.")
   }
 
-  detail <- data.frame(rows$keys[weekly_key_columns], Group = group,
+  detail <- data.frame(rows$keys[weekly_key_columns], Group = unname(labels[group_order]),
                        forecast_packs = forecast, actual_packs = actual, error_packs = signed_error,
                        check.names = FALSE)
   detail[["Training-noise variance"]] <- variance
   detail[["Variance units"]] <- "(packs)^2"
+  breakdown <- NULL
   if (length(keep)) {
     selected <- attr(outcomes$values, "text_columns")[linked, , drop = FALSE]
+    if (!is.null(group_by)) {
+      breakdown <- trimws(selected[[group_by]])
+      blank <- match("", breakdown)
+      if (!is.na(blank)) {
+        outcomes$invalid(linked[blank], encodeString(group_by, quote = "'"),
+                         "empty group. Fill in a group value, such as Unknown, or choose another --group-by column.")
+      }
+      selected[[group_by]] <- breakdown
+    }
     names(selected) <- unname(keep)
     selected <- populated_columns(selected)
     detail[names(selected)] <- selected
   }
-  list(detail = detail, week = rows$week)
+  list(detail = detail, week = rows$week, group_order = group_order, breakdown = breakdown)
 }
 
-weekly_summary <- function(rows, week) {
-  group_order <- match(rows$Group, weekly_group_labels)
-  week_groups <- unname(split(seq_len(nrow(rows)), paste(week, group_order)))
+weekly_summary <- function(review, breakdown_label = NULL) {
+  rows <- review$detail
+  week_groups <- unname(split(seq_len(nrow(rows)), paste(review$week, review$group_order)))
+  if (!is.null(breakdown_label)) {
+    week_groups <- unlist(lapply(week_groups, function(index) {
+      values <- review$breakdown[index]
+      split(index, match(values, unique(values)))
+    }), recursive = FALSE, use.names = FALSE)
+  }
   first <- vapply(week_groups, `[`, 1L, 1L)
   absolute_error <- abs(rows$error_packs)
   rmse <- function(index) {
@@ -126,13 +144,19 @@ weekly_summary <- function(rows, week) {
     percentages[!is.finite(percentages)] <- NA_real_
     percentages
   }
-  summary <- data.frame(week_start = week[first], Group = rows$Group[first],
-                        Rows = lengths(week_groups), check.names = FALSE)
-  variance <- rows[["Training-noise variance"]]
-  summary[["Average training-noise variance"]] <- vapply(week_groups, function(i) mean(variance[i]), 0)
+  summary <- data.frame(week_start = review$week[first], Group = rows$Group[first], check.names = FALSE)
+  if (!is.null(breakdown_label)) {
+    names(summary)[1L] <- "Week"
+    summary[[breakdown_label]] <- review$breakdown[first]
+  }
+  summary$Rows <- lengths(week_groups)
+  if (is.null(breakdown_label)) {
+    variance <- rows[["Training-noise variance"]]
+    summary[["Average training-noise variance"]] <- vapply(week_groups, function(i) mean(variance[i]), 0)
+  }
   summary$RMSE <- vapply(week_groups, rmse, 0)
   percentages <- vapply(week_groups, error_percentages, numeric(2L))
-  summary[["Net error (%)"]] <- percentages[1L, ]
+  if (is.null(breakdown_label)) summary[["Net error (%)"]] <- percentages[1L, ]
   summary[["WAPE (%)"]] <- percentages[2L, ]
   summary
 }
@@ -181,7 +205,7 @@ markdown_table_lines <- function(rows, format_number = report_number) {
     table_row(as.list(rep("---", ncol(rows)))), table_row(columns))
 }
 
-weekly_markdown_lines <- function(tables, rows_path, outcomes_path, top) {
+weekly_markdown_lines <- function(tables, rows_path, outcomes_path, top, labels) {
   format_number <- function(values) {
     rounded <- round(values, digits = 1L)
     rounded[rounded == 0] <- 0  # Avoid displaying negative zero.
@@ -196,6 +220,10 @@ weekly_markdown_lines <- function(tables, rows_path, outcomes_path, top) {
              "WAPE is 100 times the total absolute error divided by total actuals when total actuals are positive.",
              "With positive total actuals, positive net error means overforecasting. NA marks an undefined percentage.",
              sprintf("Each list shows up to %d rows.", top))
+  if (!identical(labels, weekly_group_labels)) {
+    lines <- c(lines, sprintf("Batch labels are %s for holdout and %s for baseline.",
+                              escape_markdown_cell(labels[1L]), escape_markdown_cell(labels[2L])))
+  }
   for (section in names(tables)) {
     lines <- c(lines, "", paste("##", section), "",
                markdown_table_lines(tables[[section]], format_number))
@@ -252,9 +280,7 @@ weekly_keep_columns <- function(value) {
   if (any(!nzchar(labels)) || anyDuplicated(labels)) {
     stop("--keep-columns needs distinct, nonempty column names separated by commas.", call. = FALSE)
   }
-  reserved <- c(weekly_key_columns, "Group", "forecast_packs", "actual_packs", "error_packs",
-                "Training-noise variance", "Variance units", "Signed error")
-  collision <- match(TRUE, labels %in% weekly_column_label(reserved))
+  collision <- match(TRUE, labels %in% weekly_column_label(weekly_reserved_columns))
   if (!is.na(collision)) {
     stop("--keep-columns name ", encodeString(columns[collision], quote = "'"),
          " is reserved in the weekly report. Choose a different outcomes column.", call. = FALSE)
@@ -271,7 +297,7 @@ weekly_report_main <- function(args) {
   flags <- args[-(1:3)]
   while (length(flags)) {
     flag <- flags[1L]
-    if (!flag %in% c("--top", "--keep-columns")) {
+    if (!flag %in% c("--top", "--keep-columns", "--group-by", "--holdout-label", "--baseline-label")) {
       stop("unknown weekly report option ", flag, ". Run with --help.", call. = FALSE)
     }
     if (!is.null(options[[flag]])) stop(flag, " may only be supplied once.", call. = FALSE)
@@ -290,6 +316,39 @@ weekly_report_main <- function(args) {
     }
   }
   keep <- if (is.null(options[["--keep-columns"]])) character() else weekly_keep_columns(options[["--keep-columns"]])
+  for (flag in intersect(c("--group-by", "--holdout-label", "--baseline-label"), names(options))) {
+    value <- options[[flag]]
+    if (validUTF8(value)) Encoding(value) <- "UTF-8"
+    value <- trimws(value)
+    if (!nzchar(value) || grepl("[\r\n]", value)) {
+      stop(flag, " needs a nonempty value on one line.", call. = FALSE)
+    }
+    options[[flag]] <- value
+  }
+  labels <- weekly_group_labels
+  label_flags <- paste0("--", names(labels), "-label")
+  supplied <- label_flags %in% names(options)
+  labels[supplied] <- unlist(options[label_flags[supplied]], use.names = FALSE)
+  if (anyDuplicated(tolower(labels))) {
+    stop("--holdout-label and --baseline-label must give the two batches distinct names.", call. = FALSE)
+  }
+  group_by <- options[["--group-by"]]
+  breakdown_label <- NULL
+  if (!is.null(group_by)) {
+    selected <- match(tolower(group_by), tolower(names(keep)))
+    if (!is.na(selected)) group_by <- names(keep)[selected]
+    breakdown_label <- weekly_column_label(group_by)
+    if (!nzchar(breakdown_label)) breakdown_label <- "Outcome group"
+    reserved <- c(weekly_reserved_columns, "Week", "Rows", "RMSE", "WAPE (%)")
+    if (breakdown_label %in% weekly_column_label(reserved)) {
+      breakdown_label <- paste("Outcome", tolower(breakdown_label))
+    }
+    keep[group_by] <- breakdown_label
+    if (anyDuplicated(unname(keep))) {
+      stop("--group-by and --keep-columns select columns with the same report heading. Rename one in the outcomes CSV.",
+           call. = FALSE)
+    }
+  }
   path <- path.expand(args[3L])
   format <- tolower(tools::file_ext(path))
   if (!(format %in% c("csv", "md"))) {
@@ -298,17 +357,23 @@ weekly_report_main <- function(args) {
   if (normalizePath(path, mustWork = FALSE) %in% normalizePath(args[1:2], mustWork = FALSE)) {
     stop("weekly report would overwrite an input file. Choose a different output path.", call. = FALSE)
   }
-  review <- weekly_review(args[1L], args[2L], keep)
-  summary <- weekly_summary(review$detail, review$week)
+  review <- weekly_review(args[1L], args[2L], keep, group_by, labels)
+  summary <- weekly_summary(review)
   lines <- if (format == "csv") report_csv_lines(review$detail) else {
+    tables <- list("Weekly summary" = summary)
+    if (!is.null(breakdown_label)) {
+      section <- paste("Weekly summary by", escape_markdown_cell(breakdown_label))
+      tables[[section]] <- weekly_summary(review, breakdown_label)
+    }
     extra_columns <- intersect(unname(keep), names(review$detail))
-    tables <- c(list("Weekly summary" = summary), weekly_rankings(review$detail, top, extra_columns))
-    weekly_markdown_lines(tables, args[1L], args[2L], top)
+    tables <- c(tables, weekly_rankings(review$detail, top, extra_columns))
+    weekly_markdown_lines(tables, args[1L], args[2L], top, labels)
   }
   write_weekly_report(path, format, lines)
   worst <- which.max(summary$RMSE)
-  cat(sprintf("Highest RMSE is %s packs (%s, %s) across %d matched rows.\n",
-              report_number(summary$RMSE[worst]), summary$Group[worst], summary$week_start[worst],
-              sum(summary$Rows)))
+  conclusion <- sprintf("Highest RMSE is %s packs (%s, %s) across %d matched rows.",
+                        report_number(summary$RMSE[worst]), summary$Group[worst], summary$week_start[worst],
+                        sum(summary$Rows))
+  writeLines(enc2utf8(conclusion), useBytes = TRUE)
   cat("Wrote weekly report to ", encodeString(args[3L]), ".\n", sep = "")
 }

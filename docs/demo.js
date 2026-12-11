@@ -9,7 +9,7 @@
     return;
   }
 
-  const { riskTerms, rotationMass, riskAt, targetCrossing, doublingProfile } = kernel;
+  const { riskTerms, rotationMass, riskAt, targetCrossing, doublingProfile, spectrumBudget } = kernel;
   const { n, k, designs, focal } = data;
   const focusIndex = designs.findIndex(row => row.p === n);
   const focus = designs[focusIndex];
@@ -237,6 +237,25 @@
     return number.test(value) ? Number(value.replaceAll(',', '')) : NaN;
   }
 
+  const ownForm = byId('own-risk-form');
+  const ownResult = byId('own-risk-result');
+  ownForm.addEventListener('input', () => {
+    ownResult.textContent = '';
+  });
+  ownForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const number = id => targetMultiplier(byId(id).value);
+    const singularValues = byId('own-singular-values').value.trim().split(/\s+/).map(targetMultiplier);
+    try {
+      const { aligned, worst } = spectrumBudget(singularValues, number('own-directions'),
+        number('own-low'), number('own-high'), number('own-angle'), number('own-noise'));
+      const display = value => Number(value.toPrecision(12));
+      ownResult.textContent = `Worst-case risk is ${display(worst)}. Aligned risk is ${display(aligned)}. Both are in squared response units.`;
+    } catch (error) {
+      ownResult.textContent = error.message;
+    }
+  });
+
   function showTarget(terms, multiplier) {
     const outcome = targetCrossing(terms, multiplier, cap);
     targetAngle = outcome.degrees;
@@ -326,6 +345,7 @@
   byId('plot-data').addEventListener('toggle', updateFigureTable);
   figure.hidden = false;
   settings.hidden = false;
+  byId('own-spectrum').hidden = false;
   byId('width-comparison').hidden = false;
   reset();
 

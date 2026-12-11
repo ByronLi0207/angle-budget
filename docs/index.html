@@ -60,6 +60,42 @@
   </details>
   <p class="target-readout" id="threshold" role="status" hidden></p>
 
+  <details id="own-spectrum" hidden>
+    <summary>Use your own training and test values</summary>
+    <form id="own-risk-form">
+      <p>Start with the singular values your fit retained and the two test eigenvalues in the risk formula. The calculation runs on this page.</p>
+      <p>
+        <label for="own-singular-values">Retained training singular values</label><br>
+        <textarea id="own-singular-values" rows="2" cols="25" spellcheck="false" aria-describedby="own-singular-help"></textarea><br>
+        <small id="own-singular-help">Separate values with spaces or new lines. Use decimal points.</small>
+      </p>
+      <div class="controls">
+        <div class="target-control">
+          <label for="own-directions">Leading directions</label>
+          <input id="own-directions" type="text" inputmode="numeric" value="1">
+        </div>
+        <div class="target-control">
+          <label for="own-angle">Angle cap (degrees)</label>
+          <input id="own-angle" type="text" inputmode="decimal" value="5">
+        </div>
+        <div class="target-control">
+          <label for="own-high">Leading test eigenvalue</label>
+          <input id="own-high" type="text" inputmode="decimal">
+        </div>
+        <div class="target-control">
+          <label for="own-low">Other test eigenvalue</label>
+          <input id="own-low" type="text" inputmode="decimal">
+        </div>
+        <div class="target-control">
+          <label for="own-noise">Training noise variance</label>
+          <input id="own-noise" type="text" inputmode="decimal" value="1">
+        </div>
+      </div>
+      <button type="submit">Calculate risk</button>
+      <p class="readout" id="own-risk-result" role="status"></p>
+    </form>
+  </details>
+
   <details id="width-comparison" hidden>
     <summary id="figure-title"></summary>
     <p>Changing the feature count shows where the design is most sensitive to rotation. Each fit uses the first <i>p</i> columns of the same Gaussian matrix.</p>

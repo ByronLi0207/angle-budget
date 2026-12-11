@@ -1,10 +1,12 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
+const { execFileSync } = require('node:child_process');
+const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { riskTerms, riskAt, crossingAngle, targetCrossing, doublingProfile } = require('../docs/risk.js');
+const { riskTerms, riskAt, crossingAngle, targetCrossing, doublingProfile, spectrumBudget } = require('../docs/risk.js');
 require('../docs/data.js');
 
 const data = globalThis.AngleBudgetData;
@@ -97,6 +99,36 @@ assert.equal(targetCrossing(defaultTerms, 2, explorerCap).kind, 'reachable');
 assert.equal(targetCrossing(defaultTerms, -1, explorerCap).kind, 'invalid');
 assert.equal(targetCrossing(defaultTerms, NaN, explorerCap).kind, 'invalid');
 
+const own = spectrumBudget([2, 4], 1, 0.5, 3, 30, 9);
+assert.equal(own.aligned, 2.8125);
+assert.deepEqual(spectrumBudget([4, 2], 1, 0.5, 3, 30, 0), { aligned: 0, worst: 0 });
+assert.throws(() => spectrumBudget([4, 0], 1, 0.5, 3, 30, 9), /positive training singular values/);
+assert.throws(() => spectrumBudget([4, 2], 2, 0.5, 3, 30, 9), /at least twice/);
+assert.throws(() => spectrumBudget([4, 2], 1, 3, 0.5, 30, 9), /leading value/);
+assert.throws(() => spectrumBudget([4, 2], 1, 0.5, 3, 91, 9), /between 0 and 90/);
+assert.throws(() => spectrumBudget([4, 2], 1, 0.5, 3, 30, -1), /nonnegative training noise variance/);
+assert.throws(() => spectrumBudget([4, 1e-300], 1, 0.5, 3, 30, 9), /number range/);
+
+// Synthesized holdout rows give eigenvalues 3 and 0.5 at a 30-degree rotation.
+// In two dimensions this holdout attains the risk bound.
+const ownDirectory = mkdtempSync(path.join(os.tmpdir(), 'angle-budget-test-'));
+try {
+  const training = path.join(ownDirectory, 'training.csv');
+  const holdout = path.join(ownDirectory, 'holdout.csv');
+  const cosine = Math.sqrt(3) / 2;
+  const sine = 0.5;
+  writeFileSync(training, 'feature_a,feature_b\n4,0\n0,2\n');
+  writeFileSync(holdout, `feature_a,feature_b\n${Math.sqrt(6) * cosine},${Math.sqrt(6) * sine}\n${-sine},${cosine}\n`);
+  const cli = execFileSync(process.env.R || 'Rscript', ['--vanilla',
+    path.join(__dirname, '../scripts/assess-shift.R'), training, holdout, '1', '9', '--details'],
+  { encoding: 'utf8' });
+  const bound = cli.match(/^empirical_noise_risk_upper=(\S+)$/m);
+  assert.ok(bound, 'The R command reports an upper bound');
+  checkRisk(own.worst, Number(bound[1]), 'Supplied spectrum vs the R command');
+} finally {
+  rmSync(ownDirectory, { force: true, recursive: true });
+}
+
 const demoPath = path.join(__dirname, '../docs/index.html');
 const demoHtml = readFileSync(demoPath, 'utf8');
 const readmeLink = demoHtml.match(/<a href="([^"]+)">README<\/a>/);
@@ -121,6 +153,7 @@ const report = [
   `Maximum absolute angle error: ${maxAngleError.toExponential(6)} degrees.`,
   'Focal values, exact cap equality, zero cap, and flat spectrum passed.',
   'Doubling profiles and target states passed.',
+  'Risk for a supplied spectrum matches the R command.',
   'Offline demo README example link passed.',
   'Bike Sharing case link and collapsed width comparison passed.',
 ].join('\n') + '\n';

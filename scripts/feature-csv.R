@@ -81,7 +81,7 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_key
   missing_text <- match(TRUE, is.na(text_positions))
   if (!is.na(missing_text)) {
     reason <- if (missing_text > length(row_keys)) {
-      "missing selected column. Add it to the CSV export or revise --keep-columns."
+      "missing selected column. Add it to the CSV export or check the column name in your command."
     } else if (report_input) {
       "missing row key or label. Add this column to the CSV export."
     } else {

@@ -234,6 +234,36 @@ Rscript --vanilla scripts/assess-shift.R --weekly-report row-review.csv examples
 
 List the outcomes columns to keep in `--keep-columns`, separated by commas. Names match after trimming spaces and ignoring case. The report copies their values as text in the order you list them. A selected column is omitted from a table when every value in that table is blank. For Excel, import keys and run IDs as Text to preserve leading zeros.
 
+### Split weekly errors by availability
+
+This example pairs the saved variance rows in `examples/weekly-rows.csv` with 72 synthetic grocery forecasts in `examples/synthetic-availability-outcomes.csv`. Sales are in packs. The outcomes file also has availability, hours out of stock, and the forecast run ID.
+
+```sh
+Rscript --vanilla scripts/assess-shift.R --weekly-report examples/weekly-rows.csv examples/synthetic-availability-outcomes.csv availability-review.md --group-by availability --holdout-label Promotion --baseline-label Regular --keep-columns stockout_hours,forecast_run_id
+```
+
+```text
+Highest RMSE is 147.619631335 packs (Promotion, 2026-11-30) across 72 matched rows.
+Wrote weekly report to availability-review.md.
+```
+
+The weekly breakdown shows one row for each availability value within a week and batch. These are the two promotion rows for the week of November 30. RMSE is in packs.
+
+| Week | Group | Availability | Rows | RMSE | WAPE (%) |
+| --- | --- | --- | --- | --- | --- |
+| 2026-11-30 | Promotion | Stockout | 4 | 311.4 | 31.8 |
+| 2026-11-30 | Promotion | In stock | 14 | 17.9 | 1.5 |
+
+Start with the stockout rows. The first ranked error keeps the original date, store, and SKU along with the stockout hours and forecast run.
+
+| week\_start | Group | store\_id | sku | Signed error | Stockout hours | Forecast run ID | Availability |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 11/30/2026 | Promotion | 002 | SKU-OAT-1KG | 367 | 34 | RUN-2026-11-27 | Stockout |
+
+- Set `--group-by` to one column from the outcomes CSV. Quote the name if it contains spaces. Values are treated as case-sensitive text after trimming outer spaces. Fill blank values with a category such as `Unknown`. WAPE is `NA` when total actual sales for that subgroup are zero or negative.
+- Use `--holdout-label` and `--baseline-label` to name the batches in the report and terminal output. Quote labels that contain spaces.
+- Use a `.csv` output path for a UTF-8 Excel handoff with the selected column and batch labels on each matched row. Import the original keys as Text to preserve leading zeros and date spellings.
+
 ## Get command help
 
 Both commands print the usage below and exit with status 0. Invalid arguments or data exit with status 1.
@@ -248,7 +278,7 @@ Estimate prediction variance from training noise on holdout features.
 
 Usage: Rscript --vanilla scripts/assess-shift.R TRAIN.csv HOLDOUT.csv K [NOISE_VARIANCE] [--details]
 Compare: Rscript --vanilla scripts/assess-shift.R TRAIN.csv HOLDOUT.csv [NOISE_VARIANCE] --baseline FILE [--limit VALUE] [--details | --json]
-Weekly report: Rscript --vanilla scripts/assess-shift.R --weekly-report ROWS.csv OUTCOMES.csv REPORT.md [--top N] [--keep-columns COL1,COL2]
+Weekly report: Rscript --vanilla scripts/assess-shift.R --weekly-report ROWS.csv OUTCOMES.csv REPORT.md [OPTIONS]
 Example: Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1
 
 Supply the actual numeric design matrices as UTF-8 CSVs with headers.
@@ -273,10 +303,13 @@ Use --rows FILE.csv or --rows FILE.md with --keys COL1,COL2 to save
 per-row variances with the listed key columns from both batches.
 Use --response-unit UNIT to label squared units (for example, packs).
 --weekly-report joins saved row variances to forecasts and actuals in packs.
-Group labels follow the row report's Holdout and Baseline roles.
 Use .md for a summary and rankings or .csv for all matched rows.
 --top sets the size of each Markdown ranking (default 10).
 --keep-columns adds selected outcomes columns to the CSV or rankings.
+--group-by COLUMN adds a weekly breakdown by an outcomes column to Markdown.
+CSV keeps that column on each matched row.
+--holdout-label LABEL and --baseline-label LABEL name the two batches.
+The default labels are Holdout and Baseline.
 --limit compares the holdout risk to a finite nonnegative variance.
 --json prints one comparison record with all fields.
 
@@ -298,6 +331,8 @@ At p = n and a cap of 5.00°, worst-case risk is 359.73, or 85.29× the aligned 
 ```
 
 Change the angle and test eigenvalue floor or compare risk across model widths.
+
+Open **Use your own training and test values** to enter the singular values retained by your fit. Give the number of leading directions, the eigenvalue for those directions, and the eigenvalue for the rest. Enter the angle cap and the training-noise variance. The result is in squared response units. For example, singular values `4 2`, one leading direction, eigenvalues `3` and `0.5`, a cap of `30` degrees, and noise variance `9` give a worst-case risk of `3.8671875` and an aligned risk of `2.8125`.
 
 ## Calculate risk in R
 
