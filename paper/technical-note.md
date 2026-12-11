@@ -29,6 +29,10 @@ Only the conditional first two moments of the training noise enter. For noncente
 
 For an exactly square, untruncated standard Gaussian design, the across-design mean of the conditional risk diverges when $\ell>0$ and $\sigma^2>0$. With probability one the columns are independent. If $x_j$ is column $j$ and $P_{-j}$ projects onto the other $n-1$ columns, the Schur complement gives $[(X^\top X)^{-1}]_{jj}=[x_j^\top(I-P_{-j})x_j]^{-1}$. Conditional on the other columns the denominator is $\chi^2_1$, whose reciprocal has infinite expectation. Since $\Sigma\succeq\ell I$, the risk dominates $\ell\sigma^2\operatorname{tr}[(X^\top X)^{-1}]$. Finite simulated quantiles describe the design distribution without assuming its mean exists. A numerical or deliberate cutoff changes this statement's premise.
 
+### Numerical calculation
+
+`prediction_noise_risk()` checks the covariance for symmetry and positive semidefiniteness in correlation units. The trace uses a rank-revealing covariance factor. Near the rank boundary it uses binary equilibration and compensated pivoted $LDL^\top$ on the supplied covariance to retain resolved positive pivots and reduce spurious residuals. An untruncated square fit uses a pivoted solve applied to the covariance factor. For a severely ill-conditioned full-rank rectangular fit, a pivoted square minor and compensated residuals preserve weak coordinates in the factored trace. Ordinary and rank-truncated rectangular fits use the retained SVD. The envelopes apply test-covariance and rotation scales before squaring when needed.
+
 ## Exact envelope in the retained training space
 
 Fix $1\le k\le r/2$, $0\le\ell\le h$, and $\delta=h-\ell$. For a $k$-dimensional subspace $W\subset\mathcal H$, the test covariance is

@@ -15,8 +15,9 @@ Follow the [installation steps](../README.md#install) and run the commands from 
 - The third argument, `k`, is the positive integer number of leading directions to compare. Start with `1` for one main direction. The tool needs at least `2 * k` singular directions above its default SVD cutoff.
 - The fourth argument is the training-noise variance in squared response units. It must be finite and nonnegative and defaults to `1`. The calculation assumes independent training errors with the same variance.
 - The tool uses the minimum-norm fit with its default singular-value cutoff. Ridge and fits using a different cutoff can have different risks.
-- The angle covers the retained training space. It can be zero even when features shift outside that space. When the leading directions are unresolved, the bound allows angles up to 90 degrees.
-- Both risk values are in squared response units. The upper value uses a two-level spectrum to bound the training-noise contribution for the supplied holdout second moment. Decisions about future batches and total prediction error need measured prediction errors.
+- The retained training space is the set of feature directions the fit keeps after applying its singular-value cutoff. The angle measures changes only within that space. It can be zero even when the holdout shifts in directions outside that space. In the [batch comparison](#compare-a-holdout-with-a-normal-batch), "feature energy outside the retained training space" means the share of squared feature values outside that space.
+- If the last selected direction and the next one are nearly tied in strength in either the training or holdout data, the bound allows angles up to 90 degrees.
+- The upper value is a conservative bound on prediction variance from training noise on these holdout rows. It uses two levels of average squared feature values, one for the leading directions and one for the rest. Both risk values are in squared response units. Use measured prediction errors to judge total error or performance on future batches.
 - Both modes stop when nearly dependent training directions make the retained space after the cutoff too uncertain to report risk.
 
 Keep one leading direction and set the training-noise variance to 2.
@@ -36,7 +37,7 @@ See README.md for how to interpret these results. Use --details for all fields.
 
 The default report gives the average prediction variance from training noise on the holdout rows. The second line gives a conservative bound in the same units. The angle measures the tilt between the leading training and holdout directions within the retained training space.
 
-Use `--details` for the original key-value diagnostics.
+Use `--details` to print each field on its own `name=value` line.
 
 ```sh
 Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1 --details
@@ -72,8 +73,6 @@ Row counts are 12 for training, 8 for holdout, and 8 for baseline.
 The first two paths are the training and holdout CSVs. After them, you can give the noise variance (default `1`). Omit `k` in this mode.
 
 `--limit` compares holdout risk to a limit in squared response units. An equal risk is reported as at or below the limit. If a small difference is within rounding error, the comparison reports that it cannot decide. The comparison still exits with status 0.
-
-The shorter command in the README omits `--limit` and prints the same output without the limit line.
 
 ### Set the noise variance for a comparison
 
@@ -171,8 +170,6 @@ Rscript --vanilla scripts/assess-shift.R --weekly-report examples/weekly-rows.cs
 Highest RMSE is 47.5955179963 packs (Baseline, 2026-11-30) across 72 matched rows.
 Wrote weekly report to weekly-review.md.
 ```
-
-The README command writes the same tables to `weekly.md` in the repository root.
 
 The `Group` column shows `Holdout` for the batch being checked and `Baseline` for the reference batch supplied with `--baseline`.
 
