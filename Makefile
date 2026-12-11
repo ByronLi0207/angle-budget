@@ -25,6 +25,7 @@ test:
 	$(R) --vanilla tests/test-assess-shift.R
 	$(R) --vanilla tests/test-export-model.R
 	$(R) --vanilla tests/test-fit-batch.R
+	$(R) --vanilla tests/test-fit-values.R
 
 reproduce:
 	mkdir -p "$(OUTPUT_DIR)"

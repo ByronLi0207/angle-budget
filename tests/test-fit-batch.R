@@ -19,6 +19,11 @@ test_fit_batch <- function() {
   require_success <- function(output) {
     if (!is.null(attr(output, "status"))) stop(paste(output, collapse = "\n"), call. = FALSE)
   }
+  require_error <- function(output, pattern) {
+    if (!identical(attr(output, "status"), 1L) || !any(grepl(pattern, output))) {
+      stop(paste(c("Expected an error matching", pattern, output), collapse = "\n"), call. = FALSE)
+    }
+  }
   close_to <- function(actual, expected) {
     stopifnot(isTRUE(all.equal(unname(actual), unname(expected), tolerance = 1e-10)))
   }
@@ -36,7 +41,120 @@ test_fit_batch <- function() {
     close_to(as.numeric(rows[, ncol(rows)]), se)
   }
 
+  training <- expand.grid(price = c(8, 12), promo = c(FALSE, TRUE), temp_c = c(14, 19))
+  training$sales <- with(training, 50 - price + 6 * promo + temp_c / 2 + sin(seq_len(nrow(training))))
+  csv_fit <- lm(sales ~ price + promo + temp_c, training)
+  saveRDS(csv_fit, "csv-fit.rds")
+  csv_header <- "Week,Store,Price,Promotion,Temperature C"
+  csv_row <- "11/27/2026,0024,12.5,true,17"
+  run_csv <- function(lines, path = "export.csv") {
+    writeLines(lines, path, useBytes = TRUE)
+    run("csv-fit.rds", path, "--keys", "week,store")
+  }
+
   tests <- list(
+    "saved fit rejects text appended to a quoted number" = function() {
+      output <- run_csv(c(csv_header, '11/27/2026,0024,"12".5,true,17'))
+      require_error(output, "line 2, column 3.*invalid CSV quoting.*literal quote")
+    },
+    "saved fit locates an unclosed CSV quote" = function() {
+      output <- run_csv(c(csv_header, '11/27/2026,"0024,12.5,true,17'))
+      require_error(output, "line 2, column 2.*invalid CSV quoting.*literal quote")
+    },
+    "saved fit preserves quoted multiline metadata and the rows after it" = function() {
+      output <- run_csv(c(paste0(csv_header, ",Note"), paste0(csv_row, ',"picked on'), 'second pass"',
+                          "11/28/2026,0025,13.5,false,18,closed"))
+      require_success(output)
+      stopifnot(any(grepl("| 1 | 11/27/2026 | 0024 |", output, fixed = TRUE)),
+                any(grepl("| 2 | 11/28/2026 | 0025 |", output, fixed = TRUE)))
+    },
+    "saved fit keeps a quoted multiline row key in one report cell" = function() {
+      output <- run_csv(c(csv_header, '11/27/2026,"North', 'Annex",12.5,true,17'))
+      require_success(output)
+      stopifnot(any(grepl("| 1 | 11/27/2026 | North&#10;Annex |", output, fixed = TRUE)))
+    },
+    "saved fit pinpoints a missing trailing field after a blank line" = function() {
+      output <- run_csv(c(paste0(csv_header, ",Note"), paste0(csv_row, ",closed"), "",
+                          "11/28/2026,0025,13.5,false,18"))
+      require_error(output, "line 4, column 6 \\('Note'\\).*expected 6 fields but found 5.*commas")
+    },
+    "saved fit locates an unexpected field caused by an unquoted thousands comma" = function() {
+      output <- run_csv(c(csv_header, csv_row, "", "11/28/2026,0025,1,250.50,false,18"))
+      require_error(output, "line 4, column 6.*unexpected field.*quote numbers containing commas")
+    },
+    "saved fit reports the physical line and column of a missing feature value" = function() {
+      output <- run_csv(c(csv_header, csv_row, "", "11/28/2026,0025,,false,18"))
+      require_error(output, "line 4, column 3 \\('Price'\\).*[Ss]upply")
+    },
+    "saved fit reports both conflicting aliases on the header line" = function() {
+      output <- run_csv(c("", "Week,Store,Price,Promotion,Promo Flag,Temperature C",
+                          "11/27/2026,0024,12.5,true,false,17"))
+      require_error(output, "line 2, column 4 \\('Promotion'\\).*ambiguous.*5 \\('Promo Flag'\\).*exact column name")
+    },
+    "saved fit does not resolve a predictor ambiguity based on the requested keys" = function() {
+      writeLines(c("Week,Store,Price,Promotion,Promo Flag,Temperature C",
+                   "11/27/2026,0024,12.5,true,false,17"), "shared-alias.csv")
+      output <- run("csv-fit.rds", "shared-alias.csv", "--keys", "week,store,Promotion")
+      require_error(output, "line 1, column 4 \\('Promotion'\\).*ambiguous.*5 \\('Promo Flag'\\)")
+    },
+    "saved fit identifies the duplicated exact header" = function() {
+      output <- run_csv(c("Week,Store,price,promo,promo,temp_c", "11/27/2026,0024,12.5,true,false,17"))
+      require_error(output, "line 1, column 5 \\('promo'\\).*duplicate exact header.*rename")
+    },
+    "saved fit ignores padding outside quotes without losing exact header priority" = function() {
+      output <- run_csv(c('Week,Store,"price" ,PRICE,Promotion,Temperature C',
+                          '11/27/2026,  "0024"  ,12.5,unknown,true,17'))
+      require_success(output)
+      stopifnot(any(grepl("| 1 | 11/27/2026 | 0024 |", output, fixed = TRUE)))
+    },
+    "saved fit locates an invalid UTF-8 byte in an export" = function() {
+      output <- run_csv(c(csv_header, "11/27/2026,Caf\xe9,12.5,true,17"))
+      require_error(output, "line 2, column 2.*invalid UTF-8.*Re-export")
+    },
+    "saved fit can use one CSV column as a predictor and as a differently spelled key" = function() {
+      data <- data.frame(store_id = 1:4, demand = c(5, 7, 12, 13))
+      fit <- lm(demand ~ store_id, data = data)
+      saveRDS(fit, "key-fit.rds")
+      writeLines(c("Store ID,Note", "002,closed"), "shared-key.csv")
+      output <- run("key-fit.rds", "shared-key.csv", "--keys", "Store ID")
+      require_success(output)
+      se <- predict(fit, data.frame(store_id = 2), se.fit = TRUE)$se.fit
+      check_rows(output, 1L, list("Store ID" = "002"), se^2, se)
+    },
+    "saved fit uses the predictor mapping for a key with the same requested name" = function() {
+      data <- expand.grid(promo = 0:1, Promotion = c(5, 10))
+      data$demand <- c(2, 5, 8, 9)
+      fit <- lm(demand ~ promo + Promotion, data = data)
+      saveRDS(fit, "two-predictors.rds")
+      writeLines(c("Promotion,Promo Flag", "5,pass"), "promotion-key.csv")
+      output <- run("two-predictors.rds", "promotion-key.csv", "--keys", "promo")
+      require_success(output)
+      se <- predict(fit, data.frame(promo = 1, Promotion = 5), se.fit = TRUE)$se.fit
+      check_rows(output, 1L, list(promo = "pass"), se^2, se)
+    },
+    "saved fit normalizes non-breaking spaces in header aliases" = function() {
+      output <- run_csv(c(sub("Price", "Price\u00a0", csv_header, fixed = TRUE), csv_row))
+      require_success(output)
+      stopifnot(identical(grep("^\\| 1 ", output, value = TRUE),
+                          grep("^\\| 1 ", run_csv(c(csv_header, csv_row)), value = TRUE)))
+    },
+    "saved fit skips whitespace-only separators in a multi-column export" = function() {
+      output <- run_csv(c(csv_header, csv_row, "  ", "11/28/2026,0025,13.5,false,18"))
+      require_success(output)
+      stopifnot(any(grepl("| 2 | 11/28/2026 | 0025 |", output, fixed = TRUE)))
+    },
+    "saved fit preserves UTF-8 row keys from BOM and CRLF exports in the C locale" = function() {
+      original <- Sys.getenv("LC_ALL", unset = NA_character_)
+      on.exit(if (is.na(original)) Sys.unsetenv("LC_ALL") else Sys.setenv(LC_ALL = original))
+      Sys.setenv(LC_ALL = "C")
+      store <- "00\u00e97"
+      writeBin(charToRaw(paste0('\ufeff" Week "," Store "," PRICE "," Promotion ","Temperature C",Note\r\n',
+                                '\r\n11/27/2026,', store, ',"1,250.50",fail,17,"canal, level 2"\r\n')),
+               "windows.csv")
+      output <- run("csv-fit.rds", "windows.csv", "--keys", "week,store")
+      require_success(output)
+      stopifnot(any(grepl(paste0("| 1 | 11/27/2026 | ", store, " |"), output, fixed = TRUE, useBytes = TRUE)))
+    },
     "saved fit reads raw batch columns and reports row variances beside native standard errors" = function() {
       training <- expand.grid(price = c(8, 10, 12), promo = c(FALSE, TRUE),
                               temperature = c(14, 19), discount_rate = c(0.08, 0.2))

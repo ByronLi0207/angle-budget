@@ -19,15 +19,27 @@ read_batch_fit <- function(path) {
 
 score_fit_batch <- function(path, fit, keys) {
   batch <- read_fit_batch(path, fit, keys)
-  prediction <- tryCatch(
+  positions <- batch$predictor_positions
+  columns <- sprintf("%d (%s)", positions, encodeString(batch$columns[names(positions)], quote = "'"))
+  invalid_prediction <- function(reason, row = NULL) {
+    location <- c(if (length(row)) paste("line", batch$lines[row]),
+                  if (length(columns)) {
+                    paste(if (length(columns) == 1L) "column" else "columns", paste(columns, collapse = ", "))
+                  })
+    if (length(location)) reason <- paste0(paste(location, collapse = ", "), ": ", reason)
+    stop(encodeString(path), ": ", reason, call. = FALSE)
+  }
+  prediction_warning <- NULL
+  prediction <- tryCatch(withCallingHandlers(
     stats::predict(fit, newdata = batch$data, type = "response", se.fit = TRUE),
-    error = function(error) {
-      stop(encodeString(path), ": cannot predict with the saved fit. ",
-           conditionMessage(error), call. = FALSE)
-    },
     warning = function(warning) {
-      stop(encodeString(path), ": check the fit and prediction inputs. ",
-           conditionMessage(warning), call. = FALSE)
+      if (is.null(prediction_warning)) prediction_warning <<- conditionMessage(warning)
+      invokeRestart("muffleWarning")
+    }),
+    error = function(error) {
+      row <- if (nrow(batch$data) == 1L) 1L else NULL
+      invalid_prediction(paste("cannot predict with the saved fit. Check the formula and fitted units.",
+                               conditionMessage(error)), row)
     }
   )
   batch$se <- as.numeric(prediction$se.fit)
@@ -35,9 +47,14 @@ score_fit_batch <- function(path, fit, keys) {
   bad <- which(!is.finite(prediction$fit) | !is.finite(batch$variance) |
                  (batch$se != 0 & batch$variance == 0))
   if (length(batch$variance) != nrow(batch$data) || length(bad)) {
-    row <- if (length(bad)) paste0(" on data row ", bad[1L]) else ""
-    stop(encodeString(path), ": the predicted mean or variance is unavailable", row,
-         ". Check the input values, fitted formula and response units.", call. = FALSE)
+    reason <- paste("the predicted mean or variance is unavailable.",
+                    "Use input values within the range used by the fitted formula and check the fitted units.")
+    if (!is.null(prediction_warning)) reason <- paste0(reason, " R reported: ", prediction_warning, ".")
+    invalid_prediction(reason, head(bad, 1L))
+  }
+  if (!is.null(prediction_warning)) {
+    row <- if (nrow(batch$data) == 1L) 1L else NULL
+    invalid_prediction(paste("check the fit and prediction inputs.", prediction_warning), row)
   }
   batch
 }
@@ -46,12 +63,15 @@ fit_batch_headline <- function(variance, regular, limit) {
   if (is.null(regular)) {
     headline <- sprintf("Batch mean prediction variance is %s.", report_number(mean(variance)))
   } else {
+    promotion_mean <- mean(variance)
     regular_mean <- mean(regular)
-    ratio <- mean(variance) / regular_mean
+    ratio <- promotion_mean / regular_mean
     headline <- if (regular_mean == 0) {
       "Regular mean variance is zero, so the batch variance ratio is unavailable."
     } else if (!is.finite(ratio)) {
       "The batch variance ratio exceeds the supported numeric range."
+    } else if (ratio == 0 && promotion_mean > 0) {
+      "The batch variance ratio is below the supported positive numeric range."
     } else {
       sprintf("Promotion batch variance is %sx regular.", report_number(ratio))
     }
@@ -125,7 +145,9 @@ fit_batch_main <- function(args) {
   rows[[fields[3L]]] <- batch$se
   mappings <- if (is.null(regular)) used_columns("Batch", batch$columns) else
     c(used_columns("Promotion", batch$columns), used_columns("Regular", regular$columns))
-  writeLines(c(fit_batch_headline(batch$variance, regular$variance, limit),
-               paste(mappings, collapse = " "), "",
-               markdown_table_lines(rows, model_input_number)))
+  output <- c(fit_batch_headline(batch$variance, regular$variance, limit),
+              paste(mappings, collapse = " "), "",
+              markdown_table_lines(rows, model_input_number))
+  # Keep UTF-8 identifiers intact when the console uses another encoding.
+  writeLines(enc2utf8(output), useBytes = TRUE)
 }

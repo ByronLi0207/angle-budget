@@ -12,7 +12,7 @@ Follow the [installation steps](../README.md#install) and run the commands from 
 
 ## Check a batch with a saved R fit
 
-Save a full-rank `lm` or `glm` with `saveRDS()`, then pass it and the original batch CSV to `--fit`. Use a fit you trust, supply the units used by its formula, and fit text categories as named columns. The reader uses exact headers first, then unambiguous aliases such as `Promotion` for `promo`. It reports the selected columns, skips extra fields, reads `TRUE`/`FALSE` and `pass`/`fail` as 1/0 for binary predictors, and reads `15%` as `0.15` for numeric predictors.
+Save a full-rank `lm` or `glm` with `saveRDS()`, then pass it and the original batch CSV to `--fit`. Use a fit you trust, supply the units used by its formula, and fit text categories as named columns. The reader uses exact headers first, then unambiguous aliases such as `Promotion` for `promo`. It reports the selected columns, skips extra fields, reads `TRUE`/`FALSE` and `pass`/`fail` as 1/0 for binary predictors, and reads `15%` as `0.15` for numeric predictors. For a named `Date` predictor, keep the fit's model frame and export dates as `YYYY-MM-DD`.
 
 With `--baseline`, the first line compares mean fitted-response variances and counts promotion rows above the largest regular row variance, or above your `--limit`. Values that differ only by floating-point roundoff count as ties. The table pairs each row's variance with its response-scale `predict(..., se.fit = TRUE)` standard error.
 

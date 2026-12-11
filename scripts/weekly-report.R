@@ -198,6 +198,7 @@ escape_markdown_cell <- function(values) {
   values <- gsub("<", "&lt;", values, fixed = TRUE)
   values <- gsub(">", "&gt;", values, fixed = TRUE)
   values <- gsub("\\", "&#92;", values, fixed = TRUE)
+  values <- gsub("\n", "&#10;", values, fixed = TRUE)
   gsub("([][_*~|\x60])", "\\\\\\1", values)
 }
 

@@ -2,6 +2,71 @@ nonzero_numeric_literal <- function(text) {
   grepl("^[+-]?(?:0[xX][0-9A-Fa-f.]*[1-9A-Fa-f]|[0-9.]*[1-9])", text, perl = TRUE)
 }
 
+read_csv_lines <- function(path, invalid) {
+  lines <- withCallingHandlers(
+    readLines(path, encoding = "UTF-8"),
+    warning = function(warning) {
+      message <- conditionMessage(warning)
+      if (startsWith(message, "incomplete final line")) invokeRestart("muffleWarning")
+      stop(encodeString(path), ": ", message, call. = FALSE)
+    }
+  )
+  bad_encoding <- match(FALSE, validUTF8(lines))
+  if (!is.na(bad_encoding)) parse_csv_record(lines[bad_encoding], bad_encoding, invalid, use_bytes = TRUE)
+  # readLines() can leave the BOM in place in a non-UTF-8 locale.
+  if (length(lines) && startsWith(lines[1L], "\ufeff")) lines[1L] <- substring(lines[1L], 2L, nchar(lines[1L]))
+  lines
+}
+
+parse_csv_record <- function(text, line, invalid, keep_spaces = FALSE, use_bytes = FALSE,
+                             allow_incomplete = FALSE) {
+  # The leading comma and contiguous match anchor include empty and trailing fields.
+  record <- paste0(",", text)
+  pattern <- '\\G,[ \t]*(?:"(?:[^"]|"")*"|[^",]*)[ \t]*(?=,|\\z)'
+  fields <- regmatches(record, gregexpr(pattern, record, perl = TRUE, useBytes = use_bytes))[[1L]]
+  if (use_bytes) {
+    column <- match(FALSE, validUTF8(fields), nomatch = length(fields) + 1L)
+    invalid(line, column, "invalid UTF-8. Re-export the file as UTF-8 CSV.")
+  }
+  consumed <- sum(nchar(fields))
+  if (consumed != nchar(record)) {
+    if (allow_incomplete) {
+      rest <- substring(record, consumed + 1L, nchar(record))
+      if (grepl('\\A,[ \t]*"(?:[^"]|"")*\\z', rest, perl = TRUE)) return(NULL)
+    }
+    line <- line + sum(lengths(regmatches(fields, gregexpr("\n", fields, fixed = TRUE))))
+    invalid(line, length(fields) + 1L,
+            "invalid CSV quoting. Use one line per record, close quoted fields and double literal quotes inside them.")
+  }
+  raw_fields <- substring(fields, 2L, nchar(fields))
+  fields <- trimws(raw_fields)
+  quoted <- startsWith(fields, '"')
+  contents <- substring(fields[quoted], 2L, nchar(fields[quoted]) - 1L)
+  fields[quoted] <- gsub('""', '"', contents, fixed = TRUE)
+  if (keep_spaces) {
+    fields[!quoted] <- raw_fields[!quoted]
+    return(fields)
+  }
+  trimws(fields)
+}
+
+csv_column_label <- function(header, index) {
+  sprintf("%d (%s)", index, encodeString(header[index], quote = "'"))
+}
+
+check_csv_width <- function(fields, header, line, invalid) {
+  width <- length(fields)
+  if (width < length(header)) {
+    invalid(line, csv_column_label(header, width + 1L),
+            sprintf(paste("expected %d fields but found %d. Check the row for a missing value or separator.",
+                          "Use commas to keep empty metadata fields in place, including at the end of the row."),
+                    length(header), width))
+  }
+  if (width > length(header)) {
+    invalid(line, length(header) + 1L, "unexpected field. Match the header width and quote numbers containing commas.")
+  }
+}
+
 read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_keys = NULL,
                              report_input = FALSE, text_columns = character(), allow_empty = FALSE,
                              column_aliases = character()) {
@@ -10,52 +75,12 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_key
     stop(sprintf("%s: line %d, column %s: %s", file_label, line, column, reason),
          call. = FALSE)
   }
-  lines <- withCallingHandlers(
-    readLines(path, encoding = "UTF-8"),
-    warning = function(warning) {
-      message <- conditionMessage(warning)
-      if (startsWith(message, "incomplete final line")) invokeRestart("muffleWarning")
-      stop(file_label, ": ", message, call. = FALSE)
-    }
-  )
-  bad_encoding <- match(FALSE, validUTF8(lines))
-
-  parse_record <- function(line, use_bytes = FALSE, keep_spaces = FALSE) {
-    # A leading comma and the contiguous match anchor give each field a
-    # delimiter, including empty and trailing fields.
-    record <- paste0(",", lines[line])
-    pattern <- '\\G,[ \t]*(?:"(?:[^"]|"")*"|[^",]*)[ \t]*(?=,|\\z)'
-    fields <- regmatches(record, gregexpr(pattern, record, perl = TRUE, useBytes = use_bytes))[[1L]]
-    if (use_bytes) {
-      column <- match(FALSE, validUTF8(fields), nomatch = length(fields) + 1L)
-      invalid(line, column, "invalid UTF-8. Re-export the file as UTF-8 CSV.")
-    }
-    if (sum(nchar(fields)) != nchar(record)) {
-      invalid(line, length(fields) + 1L,
-              "invalid CSV quoting. Use one line per record and write a literal quote as two quotes inside a field.")
-    }
-    raw_fields <- substring(fields, 2L)
-    fields <- trimws(raw_fields)
-    quoted <- startsWith(fields, '"')
-    contents <- substring(fields[quoted], 2L, nchar(fields[quoted]) - 1L)
-    fields[quoted] <- gsub('""', '"', contents, fixed = TRUE)
-    if (keep_spaces) {
-      fields[!quoted] <- raw_fields[!quoted]
-      return(fields)
-    }
-    trimws(fields)
-  }
-
-  if (!is.na(bad_encoding)) parse_record(bad_encoding, use_bytes = TRUE)
-  # readLines() can leave the BOM in place in a non-UTF-8 locale.
-  if (length(lines) && startsWith(lines[1L], "\ufeff")) lines[1L] <- substring(lines[1L], 2L)
+  lines <- read_csv_lines(path, invalid)
   records <- which(nzchar(trimws(lines)))
   if (!length(records)) invalid(1L, 1L, "missing CSV header. Add a row with feature names.")
   header_line <- records[1L]
-  header <- parse_record(header_line)
-  column_label <- function(index) {
-    sprintf("%d (%s)", index, encodeString(header[index], quote = "'"))
-  }
+  header <- parse_csv_record(lines[header_line], header_line, invalid)
+  column_label <- function(index) csv_column_label(header, index)
   named <- which(nzchar(header))
   unnamed <- which(!nzchar(header))
   if (!length(named) || (length(unnamed) && unnamed[1L] < tail(named, 1L))) {
@@ -150,17 +175,8 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_key
     }
     for (row in rows) {
       line <- data_lines[row]
-      fields <- parse_record(line, keep_spaces = length(text_names) > 0L)
-      width <- length(fields)
-      if (width < length(header)) {
-        invalid(line, column_label(width + 1L),
-                sprintf(paste("expected %d fields but found %d. Check the row for a missing value or separator.",
-                              "Use commas to keep empty metadata fields in place, including at the end of the row."),
-                        length(header), width))
-      }
-      if (width > length(header)) {
-        invalid(line, length(header) + 1L, "unexpected field. Match the header width and quote numbers containing commas.")
-      }
+      fields <- parse_csv_record(lines[line], line, invalid, keep_spaces = length(text_names) > 0L)
+      check_csv_width(fields, header, line, invalid)
       populated <- match(TRUE, nzchar(trimws(fields[unnamed])))
       if (!is.na(populated)) {
         invalid(line, unnamed[populated],
