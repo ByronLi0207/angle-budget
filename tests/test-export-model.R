@@ -50,7 +50,8 @@ test_model_export <- function() {
   output <- export()
   if (!is.null(attr(output, "status"))) stop(paste(output, collapse = "\n"))
   variance <- sum(residuals(fit)^2) / df.residual(fit)
-  close_to(as.numeric(sub("^Residual variance is (.*) \\(packs\\)\\^2\\.$", "\\1", output[1L])), variance)
+  printed_variance <- sub("^Residual variance is (.*) \\(packs\\)\\^2\\.$", "\\1", output[1L])
+  close_to(as.numeric(printed_variance), variance)
   stopifnot(identical(output[2L], "Exported 48 training, 12 promotion, and 12 regular rows with 7 model columns."),
             identical(output[3L], "Wrote model export to design bundle.tar.gz."),
             identical(utils::untar("design bundle.tar.gz", list = TRUE, tar = "internal"),
@@ -65,7 +66,7 @@ test_model_export <- function() {
             identical(unname(unlist(promo[1L, keys])), c("9/21/2026", "002", "CAF\u00c9-1KG")),
             any(grepl("thousands of visits", readLines("design/fit-summary.md"), fixed = TRUE)))
   close_to(as.matrix(training), model.matrix(fit))
-  compare <- run(cli, c("design/training.csv", "design/promotion.csv", format(variance, digits = 17),
+  compare <- run(cli, c("design/training.csv", "design/promotion.csv", printed_variance,
                         "--baseline", "design/regular.csv", "--keys", paste(keys, collapse = ","),
                         "--response-unit", "packs", "--rows", "rows.csv"))
   stopifnot(is.null(attr(compare, "status")), file.exists("rows.csv"))
@@ -86,6 +87,14 @@ test_model_export <- function() {
   stopifnot(identical(rows[keys], rbind(promo[keys], regular[keys])))
   cat("PASS model export preserves original keys and fitted feature order under C locale\n")
   cat("PASS exported design variance agrees row by row with predict.lm\n")
+
+  summary <- readLines("design/fit-summary.md")
+  packs_setting <- grep("| packs |", summary, value = TRUE, fixed = TRUE)
+  scale <- trimws(strsplit(packs_setting, "|", fixed = TRUE)[[1L]][5L])
+  stopifnot("Fit summary displays the scale with at most 12 significant digits" =
+              nchar(gsub("[^0-9]", "", scale)) <= 12L)
+  close_to(as.numeric(scale), params$scale[params$unit == "packs"])
+  cat("PASS model export displays preprocessing settings with up to 12 significant digits\n")
 
   original <- tools::md5sum("design bundle.tar.gz")
   fails <- function(result, pattern) {
@@ -114,17 +123,24 @@ test_model_export <- function() {
   fails(export(archive = "missing/design.tar.gz"), "cannot write model export to.*design.tar.gz")
   cat("PASS model export diagnoses invalid inputs and leaves a prior archive intact\n")
 
-  fit <- lm(mpg ~ log(wt) * am, data = transform(mtcars, am = am == 1), model = FALSE, x = TRUE)
+  fit <- lm(mpg ~ log(wt) * am + disp, data = transform(mtcars, am = am == 1), model = FALSE, x = TRUE)
   saveRDS(fit, "raw fit.rds")
   writeLines("column,center,scale,unit", "raw inputs.csv")
-  writeLines(c("asset,wt,am", "001,3.1,1", "002,2.2,FALSE"), "raw batch.csv")
+  writeLines(c("asset,wt,am,disp", "001,3.1,1,100", "002,0.5,FALSE,28.7",
+               "003,2.2,FALSE,1.0000000000000002"), "raw batch.csv")
   output <- export(model = "raw fit.rds", preprocess = "raw inputs.csv", promo = "raw batch.csv",
                    regular = "raw batch.csv", archive = "raw design.tar.gz", keys = "asset")
   if (!is.null(attr(output, "status"))) stop(paste(output, collapse = "\n"))
   utils::untar("raw design.tar.gz", exdir = "raw design", tar = "internal")
-  raw_design <- utf8_csv("raw design/promotion.csv")
-  close_to(as.matrix(raw_design[-1L]), cbind(1, log(c(3.1, 2.2)), c(1, 0), c(log(3.1), 0)))
+  raw_design <- utf8_csv("raw design/promotion.csv", "character")
+  close_to(apply(raw_design[-1L], 2L, as.numeric),
+           cbind(1, log(c(3.1, 0.5, 2.2)), c(1, 0, 0), c(100, 28.7, 1), c(log(3.1), 0, 0)))
   cat("PASS model export reuses a stored design with logical interactions and no external scaling\n")
+  stopifnot("Design CSV writes zero without a sign" = identical(raw_design[2L, "log(wt):amTRUE"], "0"),
+            "Design CSV keeps a short decimal when it round-trips" = identical(raw_design[2L, "disp"], "28.7"),
+            "Design CSV keeps extra digits when needed" =
+              identical(as.numeric(raw_design[3L, "disp"]), 1 + .Machine$double.eps))
+  cat("PASS model export writes plain zeros and short decimals while preserving design precision\n")
 }
 
 test_model_export()

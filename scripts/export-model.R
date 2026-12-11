@@ -1,6 +1,14 @@
 # Export the design from a saved ordinary least-squares fit.
-model_csv_number <- function(values) {
-  trimws(formatC(values, digits = 17L, format = "g", decimal.mark = "."))
+model_input_number <- function(values) {
+  values[values == 0] <- 0
+  # Add digits only when the shorter decimal reads back as a different value.
+  text <- trimws(formatC(values, digits = 15L, format = "g", decimal.mark = "."))
+  for (digits in 16:17) {
+    more_digits <- which(as.numeric(text) != values)
+    if (!length(more_digits)) break
+    text[more_digits] <- trimws(formatC(values[more_digits], digits = digits, format = "g", decimal.mark = "."))
+  }
+  text
 }
 
 model_input_error <- function(path, line, column, reason) {
@@ -137,7 +145,7 @@ write_model_bundle <- function(path, training, promotion, regular, notes) {
   })
   files <- c(training.csv = list(training), promotion.csv = list(promotion), regular.csv = list(regular))
   for (name in names(files)) {
-    lines <- report_csv_lines(files[[name]], format_number = model_csv_number)
+    lines <- report_csv_lines(files[[name]], format_number = model_input_number)
     if (!write_report_file(file.path(staging, name), "csv", lines, ".matrix-", invalid)) invalid()
   }
   if (!write_report_file(file.path(staging, "fit-summary.md"), "md", notes, ".fit-summary-", invalid)) invalid()
@@ -196,12 +204,13 @@ export_model_main <- function(args) {
   preprocessing <- read_model_preprocessing(paths[2L], numeric_columns)
   promotion <- read_export_batch(paths[3L], keys, model, numeric_columns, logical_columns, preprocessing)
   regular <- read_export_batch(paths[4L], keys, model, numeric_columns, logical_columns, preprocessing)
-  variance <- paste("Residual variance is", model_csv_number(model$variance), paste0("(", unit, ")^2."))
+  variance <- paste("Residual variance is", model_input_number(model$variance), paste0("(", unit, ")^2."))
   counts <- sprintf("Exported %d training, %d promotion, and %d regular rows with %d model columns.",
                     nrow(model$training), nrow(promotion), nrow(regular), ncol(model$training))
   settings <- if (nrow(preprocessing)) {
-    c("Each listed numeric input uses (value minus center) divided by scale.", "",
-      markdown_table_lines(preprocessing, format_number = model_csv_number))
+    c("Each listed numeric input uses (value minus center) divided by scale.",
+      "The table shows up to 12 significant digits. Use the original preprocessing CSV to repeat the scaling.", "",
+      markdown_table_lines(preprocessing))
   } else "The preprocessing file lists no external centering or scaling."
   notes <- c("# Model export", "", escape_markdown_cell(variance), counts, "",
              sprintf("Saved fit is %s. Exported with R %s.", escape_markdown_cell(basename(paths[1L])), getRversion()),

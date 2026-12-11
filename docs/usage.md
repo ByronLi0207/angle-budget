@@ -24,19 +24,21 @@ Rscript --vanilla scripts/assess-shift.R --export-model demand-fit.rds demand-pr
 ```
 
 ```text
-Residual variance is 188.77903725496259 (packs)^2.
+Residual variance is 188.7790372549626 (packs)^2.
 Exported 48 training, 12 promotion, and 12 regular rows with 7 model columns.
 Wrote model export to demand-design.tar.gz.
 ```
 
 The bundle contains `training.csv`, `promotion.csv`, `regular.csv`, and `fit-summary.md`. The summary records the source files, units, training settings, and residual variance. Each CSV keeps the fitted model column order. The promotion and regular CSVs also keep the selected keys. Import the key columns as Text in Excel to preserve their spelling.
 
+The design CSVs and printed residual variance use up to 17 significant digits as needed to preserve values for the row report. The preprocessing table shows up to 12 significant digits. Use the original preprocessing CSV to repeat the scaling.
+
 Extract the bundle and pass the printed variance to the row report. Use the value printed for your own fit.
 
 ```sh
 mkdir -p demand-design
 tar -xzf demand-design.tar.gz -C demand-design
-Rscript --vanilla scripts/assess-shift.R demand-design/training.csv demand-design/promotion.csv 188.77903725496259 --baseline demand-design/regular.csv --keys week_start,store_id,sku --response-unit packs --rows demand-variances.csv
+Rscript --vanilla scripts/assess-shift.R demand-design/training.csv demand-design/promotion.csv 188.7790372549626 --baseline demand-design/regular.csv --keys week_start,store_id,sku --response-unit packs --rows demand-variances.csv
 ```
 
 The first promotion row in `demand-variances.csv` has `9/21/2026`, `002`, and `OAT-1KG`, with a training-noise variance of `214.03279275` packs squared.
