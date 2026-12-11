@@ -13,6 +13,11 @@ run_tests <- function() {
   write_csv <- function(features, path) {
     write.table(features, path, sep = ",", row.names = FALSE)
   }
+  read_utf8_csv <- function(path, colClasses = "character") {
+    lines <- readLines(path, encoding = "UTF-8")
+    lines[1L] <- sub("^\ufeff", "", lines[1L])
+    read.csv(text = lines, check.names = FALSE, colClasses = colClasses, encoding = "UTF-8")
+  }
   run_cli <- function(args, stderr = TRUE) {
     suppressWarnings(system2(rscript, shQuote(c("--vanilla", script, args)),
                              stdout = TRUE, stderr = stderr))
@@ -35,6 +40,12 @@ run_tests <- function() {
   }
   close_to <- function(actual, expected) {
     stopifnot(isTRUE(all.equal(unname(actual), expected, tolerance = 1e-10)))
+  }
+  with_c_ctype <- function(code) {
+    previous_locale <- Sys.getlocale("LC_CTYPE")
+    on.exit(Sys.setlocale("LC_CTYPE", previous_locale))
+    stopifnot(Sys.setlocale("LC_CTYPE", "C") == "C")
+    force(code)
   }
   expect_error <- function(pattern, ...) {
     output <- invoke(...)
@@ -335,12 +346,9 @@ run_tests <- function() {
   stopifnot(identical(clean, exported))
   read_in_c_locale <- function() {
     source(file.path(dirname(script), "feature-csv.R"), local = TRUE)
-    previous_locale <- Sys.getlocale("LC_CTYPE")
-    on.exit(Sys.setlocale("LC_CTYPE", previous_locale))
-    stopifnot(Sys.setlocale("LC_CTYPE", "C") == "C")
     expected <- c("Flow", "Current")
-    stopifnot(identical(read_feature_csv("export normal.csv", expected, allow_extra = TRUE),
-                        read_feature_csv("clean normal.csv", expected)))
+    with_c_ctype(stopifnot(identical(read_feature_csv("export normal.csv", expected, allow_extra = TRUE),
+                                     read_feature_csv("clean normal.csv", expected))))
   }
   read_in_c_locale()
   writeLines(c("Lot,Current,Flow,Note", "A41,1024.5,2,ok", "A42,-2000,4,"), "plain normal.csv")
@@ -399,8 +407,9 @@ run_tests <- function() {
   stopifnot(decimal[["exceeds_limit"]] == "false")
   cat("PASS comparison rejects malformed thousands groups in required numeric fields\n")
 
+  accented_row_sku <- "sCr\u00e8me"
   writeLines(c(" SKU , current , Store_ID , FLOW , week_start , note",
-               'sCrème,1,007,3,2026-10-05,"held, back"', "",
+               paste0(accented_row_sku, ',1,007,3,2026-10-05,"held, back"'), "",
                'B|04,5,008,3,10/12/2026,'),
              "keyed holdout.csv", useBytes = TRUE)
   writeLines(c("Week_Start,Flow,Sku,Current,Store_ID",
@@ -420,14 +429,14 @@ run_tests <- function() {
             identical(row_summary[2L], "Wrote row report to row report.csv."),
             identical(row_summary[3L], "Training noise variance is 2. Retained rank is 1."),
             identical(readBin(csv, "raw", 3L), as.raw(c(239, 187, 191))))
-  report_rows <- read.csv(csv, check.names = FALSE, colClasses = "character", fileEncoding = "UTF-8-BOM")
+  report_rows <- with_c_ctype(read_utf8_csv(csv))
   stopifnot(identical(names(report_rows), c(
     "week_start", "store_id", "sku", "Comparison group", "Prediction variance from training noise",
     "Variance units"
   )),
     identical(report_rows$week_start, c("2026-10-05", "10/12/2026", "2026-10-19", "10/26/2026")),
     identical(report_rows$store_id, c("007", "008", "009", "010")),
-    identical(report_rows$sku, c("sCrème", "B|04", '  C,"03"  ', "D04")),
+    identical(report_rows$sku, c(accented_row_sku, "B|04", '  C,"03"  ', "D04")),
     identical(report_rows[["Comparison group"]], rep(c("holdout", "baseline"), each = 2L)),
     all(report_rows[["Variance units"]] == "(packs)^2")
   )
@@ -449,7 +458,7 @@ run_tests <- function() {
             grepl("| 10/12/2026 | 008 | B\\|04 | holdout |", table_lines[6L], fixed = TRUE))
   zero_summary <- export(csv, variance = "0",
                          flags = c("--keys", "week_start,store_id,sku", "--json"))
-  zero_rows <- read.csv(csv, check.names = FALSE, fileEncoding = "UTF-8-BOM")
+  zero_rows <- read_utf8_csv(csv, colClasses = NA)
   stopifnot(length(zero_summary) == 1L, grepl('"holdout_noise_risk":0', zero_summary, fixed = TRUE),
             all(zero_rows[["Prediction variance from training noise"]] == 0),
             all(zero_rows[["Variance units"]] == "squared response units"))
@@ -459,7 +468,7 @@ run_tests <- function() {
   batch_summary <- export(csv, holdout = "batch keys.csv", baseline = "batch keys.csv",
                           flags = c("--keys", "Batch,Flow"))
   stopifnot(is.null(attr(batch_summary, "status")))
-  batch_rows <- read.csv(csv, check.names = FALSE, colClasses = "character", fileEncoding = "UTF-8-BOM")
+  batch_rows <- read_utf8_csv(csv)
   stopifnot(identical(batch_rows$Batch, rep(c("0009", "0010"), 2)),
             identical(batch_rows$Flow, rep(c("01", "002"), 2)))
   cat("PASS row report keeps batch codes and numeric keys as original text\n")
@@ -470,7 +479,7 @@ run_tests <- function() {
   refined_summary <- export(csv, holdout = "keyed aligned.csv", baseline = "keyed aligned.csv",
                             training = "weak tall.csv", variance = "1")
   stopifnot(is.null(attr(refined_summary, "status")))
-  refined_rows <- read.csv(csv, check.names = FALSE, fileEncoding = "UTF-8-BOM")
+  refined_rows <- read_utf8_csv(csv, colClasses = NA)
   close_to(refined_rows[["Prediction variance from training noise"]], rep(c(1, 4, 0) / 5, 2))
   cat("PASS row report keeps distinct variances for nearly dependent full-rank features\n")
 
@@ -549,11 +558,6 @@ run_tests <- function() {
               grepl(slash_path(path), slash_path(result[length(result)]), fixed = TRUE),
               file.exists(path))
   }
-  read_weekly <- function(path) {
-    lines <- readLines(path, encoding = "UTF-8")
-    lines[1L] <- sub("^\ufeff", "", lines[1L])
-    read.csv(text = lines, check.names = FALSE, colClasses = "character", encoding = "UTF-8")
-  }
   near_report_number <- function(actual, expected) {
     stopifnot(length(actual) == length(expected), all(abs(as.numeric(actual) - expected) < 0.00051))
   }
@@ -564,7 +568,7 @@ run_tests <- function() {
   output_bytes <- readBin(output_csv, "raw", file.size(output_csv))
   stopifnot(identical(output_bytes[seq_len(3L)], as.raw(c(239L, 187L, 191L))),
             identical(which(output_bytes == as.raw(13L)) + 1L, which(output_bytes == as.raw(10L))))
-  weekly <- read_weekly(output_csv)
+  weekly <- read_utf8_csv(output_csv)
   stopifnot(identical(names(weekly), c("week_start", "store_id", "sku", "Group", "forecast_packs",
                                       "actual_packs", "error_packs", "Training-noise variance", "Variance units")),
             identical(weekly$week_start, c("10/12/2026", "2026/10/05", "2026-10-05", "2026-10-05",
@@ -643,7 +647,7 @@ run_tests <- function() {
   detail_csv <- "weekly handoff.csv"
   check_weekly_output(weekly_report(detail_csv, actuals = handoff_actuals,
                                     flags = c(keep_columns, top_two)), detail_csv)
-  handoff <- read_weekly(detail_csv)
+  handoff <- read_utf8_csv(detail_csv)
   stopifnot(identical(names(handoff), c(names(weekly), "Forecast run ID", "Stockout hours", "Supplier note")),
             identical(handoff[names(weekly)], weekly),
             identical(handoff[["Forecast run ID"]], c("0007", "BATCH-B", 'FR,"14"', "FR-12|freeze", "", "BATCH-F", "FR-13")),
