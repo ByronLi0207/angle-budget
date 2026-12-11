@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="A local demo of how rotating test directions affects prediction variance in a built-in Gaussian design.">
-  <title>Angle Budget formula demo</title>
+  <meta name="description" content="Explore how rotating test directions changes worst-case prediction risk in a built-in Gaussian design.">
+  <title>angle-budget</title>
   <link rel="stylesheet" href="article.css">
   <link rel="stylesheet" href="demo.css">
   <script defer src="data.js"></script>
@@ -14,18 +14,17 @@
 <body>
 <nav class="topbar" aria-label="Article">
   <div>
-    <a class="name" href="#top">Angle Budget</a>
+    <a class="name" href="#top">angle-budget</a>
     <a href="#method">Risk formula</a>
     <a href="#validation">Validation</a>
     <a href="#references">References</a>
   </div>
 </nav>
 <main id="top">
-  <h1>Angle Budget formula demo</h1>
-  <p>To assess training and holdout features in R, run the example in the <a href="https://github.com/ByronLi0207/angle-budget/blob/main/README.md#assess-a-held-out-feature-file">README</a>.</p>
-  <p>Use the <a href="https://github.com/ByronLi0207/angle-budget/blob/main/docs/usage.md#save-a-row-report">row report guide</a> to keep row keys. The <a href="https://github.com/ByronLi0207/angle-budget/blob/main/docs/case-bike-sharing.md">Bike Sharing case</a> shows a batch comparison from daily records.</p>
+  <h1>angle-budget</h1>
+  <p>See how much prediction risk can rise as test directions rotate away from the strongest training directions. Move the angle cap to limit that rotation and see the worst-case risk in a built-in example.</p>
   <p id="finding">For a fixed training design, we calculate the smallest rotation of the leading test eigenspace that can double minimum-norm prediction variance. Each admissible rotation preserves the test eigenvalues and the fitted model.</p>
-  <p>The <strong>angle cap</strong> limits the largest principal angle from the strongest training directions. For each cap, the blue curve gives the largest possible prediction variance among rotations that satisfy it.</p>
+  <p>The <a href="https://github.com/ByronLi0207/angle-budget/blob/main/README.md#assess-a-held-out-feature-file">README</a> shows how to assess your own data in R. The <a href="https://github.com/ByronLi0207/angle-budget/blob/main/docs/case-bike-sharing.md">Bike Sharing case</a> compares batches, and the <a href="https://github.com/ByronLi0207/angle-budget/blob/main/docs/usage.md#save-a-row-report">row report guide</a> explains how to keep row identifiers in the results.</p>
 
   <noscript><p>The interactive figures require JavaScript. The risk formula and reproduction instructions are below.</p></noscript>
   <p id="load-error" role="alert" hidden>Demo files are missing. Open <code>docs/index.html</code> from a complete copy of the repository.</p>
@@ -52,7 +51,7 @@
     <div class="controls">
       <div class="target-control">
         <label for="target">Target risk</label>
-        <input id="target" type="number" min="0" step="any" value="2" inputmode="decimal" aria-describedby="target-unit threshold">
+        <input id="target" type="text" value="2" inputmode="decimal" aria-describedby="target-unit threshold">
         <span id="target-unit">× aligned risk</span>
       </div>
       <button type="button" id="jump" aria-describedby="threshold">Set angle to doubling</button>
@@ -67,13 +66,16 @@
     <figure aria-label="Prediction risk by model width">
       <svg id="chart" width="100%" role="img" aria-labelledby="chart-title chart-description"></svg>
       <figcaption>
+        <p class="width-legend-title">Risk at <i>p</i> = <i>n</i></p>
+        <ul id="width-legend" class="width-legend"></ul>
         <p>At the default 5° cap and 0.002 test floor, the exploratory 48-by-48 design goes from an aligned risk of 4.22 to a worst-case risk of 359.73. Across 100 independent designs of that size, the median worst-case risk was 34.77 and 86% were at or below 359.73.</p>
         <p>Aligned, worst-case and random-rotation risks share the test spectrum. The random median fixes both angles at the cap and draws directions uniformly in the retained complement. The isotropic reference has unit test eigenvalues. <a href="data.js">Design spectra and figure data</a></p>
       </figcaption>
     </figure>
     <details id="plot-data">
       <summary>Risk estimates by feature count</summary>
-      <div class="table-scroll" tabindex="0" role="region" aria-label="Risk by feature count">
+      <p id="table-scroll-hint" hidden>Scroll sideways to see all columns.</p>
+      <div id="plot-scroll" class="table-scroll" tabindex="0" role="region" aria-label="Risk by feature count">
         <table>
           <caption>Conditional excess risk at the current angle cap and spectrum</caption>
           <thead><tr><th scope="col">Features <i>p</i></th><th scope="col">Aligned</th><th scope="col">Exact worst</th><th scope="col">Random median</th><th scope="col">Isotropic</th></tr></thead>
@@ -111,7 +113,7 @@
       <li>Mallinar and collaborators give finite-sample bounds for minimum-norm regression under covariate shift. <a href="https://arxiv.org/abs/2404.00522">Minimum-Norm Interpolation Under Covariate Shift</a></li>
     </ul>
   </section>
-  <footer>Angle Budget · MIT license</footer>
+  <footer>angle-budget · MIT license</footer>
 </main>
 </body>
 </html>

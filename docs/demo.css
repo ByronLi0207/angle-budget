@@ -40,7 +40,9 @@
 }
 
 .target-control input {
-  width: 5em;
+  width: 6em;
+  font: inherit;
+  padding: 2px 6px;
 }
 
 button {
@@ -86,21 +88,28 @@ button:disabled {
   font-size: 13px;
 }
 
-#chart .direct-label {
-  font-size: 14px;
-  font-weight: 500;
-  paint-order: stroke;
-  stroke: #fff;
-  stroke-width: 3px;
-  stroke-linejoin: round;
-}
-
 #chart.compact text {
   font-size: 12px;
 }
 
-#chart.compact .direct-label {
-  font-size: 12.5px;
+.width-legend-title {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.width-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 18px;
+  list-style: none;
+  padding: 0;
+}
+
+.width-legend li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
 }
 
 .axis-title {
@@ -154,6 +163,10 @@ figcaption {
 #plot-data .table-scroll {
   max-height: 25rem;
   overflow: auto;
+}
+
+#table-scroll-hint {
+  margin: 5px 0 0;
 }
 
 #plot-data table {

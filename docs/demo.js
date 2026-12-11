@@ -22,9 +22,10 @@
   const threshold = byId('threshold');
   const svg = byId('chart');
   const profileSvg = byId('angle-profile');
+  const plotScroll = byId('plot-scroll');
   const cap = Number(angleInput.max);
   const ns = 'http://www.w3.org/2000/svg';
-  const formatters = Object.fromEntries([0, 2, 3, 4].map(digits => [digits, new Intl.NumberFormat('en-US', {
+  const formatters = Object.fromEntries([0, 2, 3].map(digits => [digits, new Intl.NumberFormat('en-US', {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   })]));
@@ -44,7 +45,7 @@
   const series = [
     { key: 'isotropic', label: 'Isotropic', color: '#61696f', dash: '5 4' },
     { key: 'aligned', label: 'Aligned', color: '#333333' },
-    { key: 'random', label: 'Random median', color: '#949d48', ink: '#595e29', dash: '2 3' },
+    { key: 'random', label: 'Random median', color: '#949d48', dash: '2 3' },
     { key: 'worst', label: 'Exact worst', color: '#006699' },
   ];
   let targetAngle = null;
@@ -102,7 +103,7 @@
       const tickY = y(tick);
       addSvg(svg, 'line', { x1: left, y1: tickY, x2: right, y2: tickY, stroke: '#e5e5e5' });
       addSvg(svg, 'text', { x: left - 7, y: tickY + 4, 'text-anchor': 'end' },
-        tick < 1 ? String(tick) : fmt(tick, 0));
+        tick < 1 ? tick.toFixed(-exp) : fmt(tick, 0));
     }
     for (const ratio of compact ? [0.5, 1, 1.5, 2] : [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]) {
       const tickX = x(n * ratio);
@@ -116,57 +117,37 @@
     addSvg(svg, 'text', { x: (left + right) / 2, y: height - 6, 'text-anchor': 'middle', class: 'axis-title' },
       'Features per observation (p / n)');
 
-    const labels = [];
-    for (const { key, label, color, ink, dash } of series) {
+    for (const { key, color, dash } of series) {
       const points = plotRows.map(row => `${x(row.p).toFixed(2)},${y(row[key]).toFixed(2)}`).join(' ');
       const attributes = { points, fill: 'none', stroke: color, 'stroke-width': key === 'worst' ? 2.3 : 1.6 };
       if (dash) attributes['stroke-dasharray'] = dash;
       addSvg(svg, 'polyline', attributes);
-      const value = focalPoint[key];
-      const previous = labels.find(item => item.value === value);
-      if (previous) {
-        previous.names.push(label);
-        previous.color = color;
-        previous.ink = ink || color;
-      } else {
-        labels.push({ value, names: [label], color, ink: ink || color, pointY: y(value) });
-      }
     }
+    for (const { key, color } of series) {
+      addSvg(svg, 'circle', { cx: focusX, cy: y(focalPoint[key]), r: 3.8, fill: color, stroke: '#fff', 'stroke-width': 0.8 });
+    }
+  }
 
-    labels.sort((a, b) => a.pointY - b.pointY);
-    let position = top + 4;
-    for (const label of labels) {
-      label.textY = Math.max(position, label.pointY + 4);
-      position = label.textY + 19;
-    }
-    position = bottom - 3;
-    for (const label of labels.slice().reverse()) {
-      label.textY = Math.min(position, label.textY);
-      position = label.textY - 19;
-    }
-    for (const { value, names, color, ink, pointY, textY } of labels) {
-      const name = names.length === series.length ? 'All curves' :
-        names.length === 3 && !names.includes('Isotropic') ? 'Fixed spectrum' :
-        names.length > 1 ? 'Overlapping curves' : names[0];
-      const shortNames = {
-        'Fixed spectrum': 'Fixed test',
-        'Overlapping curves': 'Overlap',
-        'Random median': 'Random p50',
-      };
-      addSvg(svg, 'circle', { cx: focusX, cy: pointY, r: 3.8, fill: color, stroke: '#fff', 'stroke-width': 0.8 });
-      addSvg(svg, 'line', { x1: focusX + 4, y1: pointY, x2: focusX + 11, y2: textY - 4, stroke: color });
-      addSvg(svg, 'text', { x: focusX + 14, y: textY, class: 'direct-label', style: `fill:${ink}` },
-        `${compact ? shortNames[name] || name : name} · ${fmt(value)}`);
-    }
+  function updateWidthLegend(focalPoint) {
+    const labels = series.map(({ key, label, color, dash }) => {
+      const item = document.createElement('li');
+      const swatch = addSvg(item, 'svg', { width: 18, height: 8, 'aria-hidden': 'true' });
+      const attributes = { x1: 0, y1: 4, x2: 18, y2: 4, stroke: color, 'stroke-width': key === 'worst' ? 2.3 : 1.6 };
+      if (dash) attributes['stroke-dasharray'] = dash;
+      addSvg(swatch, 'line', attributes);
+      item.append(`${label} · ${fmt(focalPoint[key])}`);
+      return item;
+    });
+    byId('width-legend').replaceChildren(...labels);
   }
 
   function drawProfile(width) {
     if (width <= 0 || profile === null) return;
     profileWidth = width;
-    const height = 230;
-    const left = 46;
+    const height = 238;
+    const left = 62;
     const right = width - 12;
-    const top = 35;
+    const top = 43;
     const bottom = height - 46;
     const { terms, degrees, doubling, endDegrees, values } = profile;
     const { aligned } = terms;
@@ -176,10 +157,11 @@
       const angle = extent * i / (values.length - 1);
       return { degrees: angle, risk: riskAt(terms, angle) };
     });
-    const endRisk = riskAt(terms, extent);
-    const multiple = Math.max(2, endRisk / aligned);
+    const endMultiple = Math.max(2, riskAt(terms, extent) / aligned);
+    const step = 10 ** Math.floor(Math.log10(endMultiple));
+    const ceiling = Math.ceil(endMultiple / step) * step;
     const x = angle => left + angle * (right - left) / extent;
-    const y = risk => bottom - Math.log(risk / aligned) * (bottom - top) / Math.log(multiple);
+    const y = multiple => bottom - Math.log(multiple) * (bottom - top) / Math.log(ceiling);
     const blue = '#006699';
     const currentRisk = riskAt(terms, degrees);
 
@@ -188,42 +170,48 @@
     addSvg(profileSvg, 'title', { id: 'profile-svg-title' }, 'Worst-case risk at interpolation by angle cap');
     addSvg(profileSvg, 'desc', { id: 'profile-svg-description' },
       'At zero rotation the risk is ' + fmt(aligned) + '. At the selected angle of ' + anglePhrase(degrees) +
-      ' the risk is ' + fmt(currentRisk) + '.' +
-      (reachesDouble ? ' The curve first doubles at ' + anglePhrase(doubling) + '.' : '') +
-      ' The vertical axis uses a logarithmic scale.');
-    const grid = [1, 2];
-    for (let tick = 10; tick <= multiple; tick *= 10) grid.push(tick);
+      ' the worst-case risk is ' + fmt(currentRisk / aligned) + ' times the aligned risk.' +
+      (reachesDouble ? ' Risk first doubles at ' + anglePhrase(doubling) + '.' : '') +
+      ' The vertical axis shows multiples of the aligned risk on a logarithmic scale.');
+    // Keep both ends of the scale labeled and leave room between tick labels.
+    const candidates = [2];
+    for (let tick = 10; tick < ceiling; tick *= 10) candidates.push(tick);
+    const grid = [1];
+    for (const tick of candidates) {
+      if (y(grid[grid.length - 1]) - y(tick) >= 19 && y(tick) - top >= 19) grid.push(tick);
+    }
+    grid.push(ceiling);
     for (const tick of grid) {
-      const gridY = y(tick * aligned);
+      const gridY = y(tick);
       addSvg(profileSvg, 'line', {
         x1: left, y1: gridY, x2: right, y2: gridY, stroke: tick === 1 ? '#989fa5' : '#d8dee4',
       });
-      addSvg(profileSvg, 'text', { x: left - 6, y: gridY + 4, 'text-anchor': 'end' }, tick + '×');
+      addSvg(profileSvg, 'text', { x: left - 6, y: gridY + 4, 'text-anchor': 'end' }, fmt(tick, 0) + '×');
     }
     addSvg(profileSvg, 'polyline', {
-      points: samples.map(point => x(point.degrees).toFixed(2) + ',' + y(point.risk).toFixed(2)).join(' '),
+      points: samples.map(point => x(point.degrees).toFixed(2) + ',' + y(point.risk / aligned).toFixed(2)).join(' '),
       fill: 'none', stroke: blue, 'stroke-width': '2.3',
     });
     if (reachesDouble) {
       const doubleX = x(doubling);
-      const doubleY = y(2 * aligned);
-      const labelLeft = doubleX > right - 144;
+      const doubleY = y(2);
+      const labelLeft = doubleX - left >= 112;
       addSvg(profileSvg, 'line', {
         x1: doubleX, y1: doubleY, x2: doubleX, y2: bottom, stroke: '#989fa5', 'stroke-dasharray': '3 4',
       });
       addSvg(profileSvg, 'circle', { cx: doubleX, cy: doubleY, r: 3.5, fill: blue });
       addSvg(profileSvg, 'text', {
-        x: doubleX + (labelLeft ? -7 : 7), y: doubleY - 8,
+        x: doubleX + (labelLeft ? -7 : 7), y: labelLeft ? doubleY - 8 : Math.min(doubleY + 14, bottom - 4),
         'text-anchor': labelLeft ? 'end' : 'start', class: 'profile-direct', style: 'fill:' + blue,
-      }, fmt(2 * aligned) + ' at ≈' + angleText(doubling));
+      }, '2× at ≈' + angleText(doubling));
     }
     addSvg(profileSvg, 'circle', { cx: left, cy: bottom, r: 3.5, fill: '#333333' });
     addSvg(profileSvg, 'circle', {
-      id: 'profile-current', cx: x(degrees), cy: y(currentRisk), r: 5.2,
+      id: 'profile-current', cx: x(degrees), cy: y(currentRisk / aligned), r: 5.2,
       fill: 'white', stroke: blue, 'stroke-width': '2',
     });
-    addSvg(profileSvg, 'text', { x: left, y: top - 14, class: 'axis-title' }, 'Risk relative to alignment (log scale)');
-    addSvg(profileSvg, 'text', { x: left, y: bottom + 19 }, '0° · ' + fmt(aligned) + ' aligned');
+    addSvg(profileSvg, 'text', { x: left, y: 15, class: 'axis-title' }, 'Risk relative to alignment (log scale)');
+    addSvg(profileSvg, 'text', { x: left, y: bottom + 19 }, '0°');
     addSvg(profileSvg, 'text', { x: right, y: bottom + 19, 'text-anchor': 'end' }, angleText(extent));
     addSvg(profileSvg, 'text', {
       x: (left + right) / 2, y: height - 5, 'text-anchor': 'middle',
@@ -243,6 +231,12 @@
     ]));
   }
 
+  function targetMultiplier(text) {
+    const value = text.trim();
+    const number = /^-?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+    return number.test(value) ? Number(value.replaceAll(',', '')) : NaN;
+  }
+
   function showTarget(terms, multiplier) {
     const outcome = targetCrossing(terms, multiplier, cap);
     targetAngle = outcome.degrees;
@@ -253,7 +247,9 @@
     let message = '';
     switch (outcome.kind) {
       case 'invalid':
-        message = 'Enter a nonnegative multiplier that gives a finite risk target.';
+        message = multiplier > 0
+          ? 'This number is too large. Enter a smaller number.'
+          : 'Enter 0 or a larger number, such as 2 or 1,000.';
         break;
       case 'baseline': {
         const relation = outcome.target < terms.aligned ? 'exceeds' : 'meets';
@@ -266,10 +262,10 @@
         }
         break;
       case 'unreachable':
-        message = 'The target risk is unreachable even in the full 90° range.';
+        message = 'This target is too high even at 90°. Enter a smaller target.';
         break;
       case 'beyond-cap':
-        message = `The target needs ${anglePhrase(outcome.fullRangeAngle)}, beyond the explorer’s ${cap}° cap.`;
+        message = `This target needs ${anglePhrase(outcome.fullRangeAngle)}. Enter a smaller target to stay within ${cap}°.`;
         break;
     }
     threshold.hidden = message === '';
@@ -279,13 +275,13 @@
   function render() {
     const degrees = angleInput.valueAsNumber;
     const floor = floorInput.valueAsNumber;
-    const multiplier = targetInput.valueAsNumber;
+    const multiplier = targetMultiplier(targetInput.value);
     const terms = riskTerms(focus, k, floor);
     profile = { ...doublingProfile(terms, cap), terms, degrees };
     showTarget(terms, multiplier);
     byId('angle-value').value = angleText(degrees);
     byId('floor-value').value = fmt(floor, 3);
-    angleInput.setAttribute('aria-valuetext', fmt(degrees, 4) + ' degrees');
+    angleInput.setAttribute('aria-valuetext', fmt(degrees) + ' degrees');
     floorInput.setAttribute('aria-valuetext', fmt(floor, 3));
     const mass = rotationMass(degrees);
     plotRows = designs.map(row => {
@@ -299,8 +295,9 @@
       };
     });
     const worst = plotRows[focusIndex].worst;
+    updateWidthLegend(plotRows[focusIndex]);
     byId('figure-title').textContent = `The interpolation peak at ${anglePhrase(degrees)}`;
-    byId('readout').textContent = `At p = n and a cap of ${anglePhrase(degrees)}, worst-case risk is ${fmt(worst)}, or ${fmt(worst / terms.aligned)}× the aligned risk.`;
+    byId('readout').textContent = `At p = n and a cap of ${anglePhrase(degrees)}, worst-case risk is ${fmt(worst)}, or ${fmt(worst / terms.aligned)}× the aligned risk of ${fmt(terms.aligned)}.`;
     byId('test-spectrum').textContent = `At p = n, the test eigenvalues are ${fmt(terms.high, 3)} (×${k}) and ${fmt(floor, 3)} (×${n - k}).`;
     draw(svg.clientWidth);
     drawProfile(profileSvg.clientWidth);
@@ -335,7 +332,10 @@
   const observer = new ResizeObserver(() => {
     if (svg.clientWidth !== plottedWidth) draw(svg.clientWidth);
     if (profileSvg.clientWidth !== profileWidth) drawProfile(profileSvg.clientWidth);
+    byId('table-scroll-hint').hidden = plotScroll.scrollWidth <= plotScroll.clientWidth;
   });
   observer.observe(svg);
   observer.observe(profileSvg);
+  observer.observe(plotScroll);
+  observer.observe(plotScroll.querySelector('table'));
 })();
