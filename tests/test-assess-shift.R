@@ -21,14 +21,17 @@ run_tests <- function() {
                      flags = NULL) {
     run_cli(c(training, holdout, k, variance, flags))
   }
-  report <- function(...) {
-    output <- invoke(..., flags = "--details")
+  details_fields <- function(output) {
     if (!is.null(attr(output, "status"))) stop(paste(output, collapse = "\n"))
     fields <- strsplit(output, "=", fixed = TRUE)
     stopifnot(all(lengths(fields) == 2L))
-    values <- type.convert(vapply(fields, `[`, "", 2L), as.is = TRUE)
+    setNames(vapply(fields, `[`, "", 2L), vapply(fields, `[`, "", 1L))
+  }
+  report <- function(...) {
+    fields <- details_fields(invoke(..., flags = "--details"))
+    values <- type.convert(fields, as.is = TRUE)
     stopifnot(is.numeric(values))
-    setNames(values, vapply(fields, `[`, "", 1L))
+    setNames(values, names(fields))
   }
   close_to <- function(actual, expected) {
     stopifnot(isTRUE(all.equal(unname(actual), expected, tolerance = 1e-10)))
@@ -92,7 +95,7 @@ run_tests <- function() {
   close_to(report(variance = "0x0p-9999")[risk_fields], c(0, 0))
   cat("PASS shift validates command arguments without silently rounding variance to zero\n")
 
-  expect_error('retained rank is 3.*use k <= 1', k = "2")
+  expect_error('k must be an integer.*retained rank is 3.*use k <= 1', k = "2")
   write_csv(x * 0, "zero train.csv")
   expect_error('retained rank is 0.*angle calculation.*at least two independent directions',
                training = "zero train.csv")
@@ -195,7 +198,6 @@ run_tests <- function() {
   writeBin(c(charToRaw('Flow,Current,Pressure\n"1,024",2,'), as.raw(0xff), charToRaw("\n")),
            "encoding.csv")
   expect_error('encoding.csv.*line 2, column 3.*invalid UTF-8.*re-export', holdout = "encoding.csv")
-  expect_error('k must be an integer.*retained rank', k = "2")
   cat("PASS shift rejects invalid data with line and column diagnostics\n")
 
   compare <- function(baseline = "normal.csv", holdout = "check.csv", training = "rank one.csv",
@@ -203,11 +205,7 @@ run_tests <- function() {
     run_cli(c(training, holdout, variance, "--baseline", baseline, flags))
   }
   compare_details <- function(..., flags = NULL) {
-    output <- compare(..., flags = c(flags, "--details"))
-    if (!is.null(attr(output, "status"))) stop(paste(output, collapse = "\n"))
-    fields <- strsplit(output, "=", fixed = TRUE)
-    stopifnot(all(lengths(fields) == 2L))
-    setNames(vapply(fields, `[`, "", 2L), vapply(fields, `[`, "", 1L))
+    details_fields(compare(..., flags = c(flags, "--details")))
   }
   writeLines(c("Flow,Current", "1,1", "2,2", "3,3"), "rank one.csv")
   writeLines(c("Flow,Current", "1,1", "2,2"), "normal.csv")
@@ -386,7 +384,6 @@ run_tests <- function() {
                   missing_row))
   cat("PASS comparison locates blank records in one-column exports\n")
 
-  writeLines(c("x,y", "1,0", "0,1"), "identity.csv")
   for (value in c("0,123", "0,125", "01,250", "1,25", "12,34,567", "1,2500")) {
     writeLines(c("x,y", sprintf('"%s",0', value)), "bad grouping.csv")
     invalid_group <- compare(training = "identity.csv", holdout = "bad grouping.csv",

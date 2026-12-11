@@ -125,4 +125,4 @@ Using the shifted target's calibration estimate as a new reference, the off-diag
 
 ## Regenerate
 
-Run `make reproduce` from the repository root to write study tables, figures and demo data under `build/`. [Setup and data provenance](DATA.md)
+See [setup and reproduction commands](DATA.md).

@@ -25,8 +25,7 @@ Here $R_0=\ell\operatorname{tr}M+(h-\ell)S_{\rm strong}$. The two sums use inver
 
 | Check | Observed result |
 | --- | --- |
-| Attaining rotations below, at and above interpolation | Maximum relative error against Gram solves was $2.66\times10^{-11}$ in [15 cases](../validation/paired-checks.csv). |
-| Feasible random rotations | All 360 stayed inside the exact envelope. See the [paired checks](../validation/paired-checks.csv). |
+| Paired rotation checks | Across 15 attaining rotations, the maximum relative error against Gram solves was $2.66\times10^{-11}$. All 360 feasible random rotations stayed inside the exact envelope. [Results](../validation/paired-checks.csv) |
 | Conditional Monte Carlo | Nine scenarios used 50,000 independent training-noise and test-feature pairs each. The largest discrepancy was 2.56 Monte Carlo standard errors. See the [scenario table](../validation/monte-carlo.csv). |
 | Browser calculation | `make test` reports how the JavaScript implementation compares with the independently generated [R fixtures](../validation/browser-fixtures.csv). |
 

@@ -3,7 +3,51 @@ output_dir <- commandArgs(trailingOnly = TRUE)
 if (length(output_dir) != 1L || !dir.exists(output_dir)) {
   stop("Supply an existing output directory. Run make reproduce to create it.", call. = FALSE)
 }
-source("scripts/figure-style.R")
+
+# Use a common layout and axes for the three figures.
+ink <- "#2a2a2a"
+muted <- "#565656"
+note_color <- "#666666"
+grid_color <- "#dedede"
+blue <- "#006699"
+neutral <- "#666666"
+credit <- "ByronLi0207/angle-budget"
+
+begin_figure <- function(path, title, subtitle, note, source) {
+  png(path, width = 1440L, height = 870L, res = 144, bg = "white", pointsize = 12)
+  par(mar = rep(0, 4), family = "sans", xaxs = "i", yaxs = "i")
+  plot.new()
+  plot.window(c(0, 1), c(0, 1))
+  lines <- strsplit(title, "\n", fixed = TRUE)[[1L]]
+  title_steps <- .056
+  for (i in seq_along(lines)) {
+    text(.07, .918 - (i - 1) * title_steps, lines[i], adj = c(0, 1),
+         col = ink, font = 2, cex = 1.66)
+  }
+  text(.07, .903 - length(lines) * title_steps, subtitle, adj = c(0, 1),
+       col = muted, font = 3, cex = 1.04)
+  note_lines <- strwrap(paste("Note:", note), width = 116)
+  line_step <- .031
+  first_y <- .126 + (length(note_lines) - 1L) * line_step
+  text(rep(.07, length(note_lines)), first_y - seq_along(note_lines) * line_step + line_step,
+       note_lines, adj = c(0, .5), cex = .96, col = note_color)
+  text(.07, .093, paste("Source:", source), adj = c(0, .5),
+       cex = .96, col = note_color)
+  text(.07, .058, credit, adj = c(0, .5), cex = .93, col = ink, font = 2)
+  plot_top <- if (length(lines) > 1L) .745 else .802
+  par(fig = c(.132, .93, .285, plot_top), mar = rep(0, 4), new = TRUE,
+      xaxs = "i", yaxs = "i", family = "sans")
+  plot.new()
+}
+
+draw_axes <- function(x_ticks, y_ticks, x_labels = x_ticks, y_labels = y_ticks,
+                      x_title, y_title = NULL, tick_size = .99) {
+  abline(h = y_ticks, col = grid_color, lty = 3)
+  axis(1, x_ticks, x_labels, col = NA, col.axis = muted, cex.axis = tick_size, line = -.5)
+  axis(2, y_ticks, y_labels, col = NA, col.axis = muted, las = 1, cex.axis = tick_size, line = -.6)
+  mtext(x_title, side = 1, line = 1.30, col = ink, cex = 1.01)
+  if (!is.null(y_title)) mtext(y_title, side = 2, line = 2.78, col = ink, cex = .84)
+}
 
 widths <- read.csv(file.path(output_dir, "widths.csv"))
 focal <- read.csv(file.path(output_dir, "focal.csv"))

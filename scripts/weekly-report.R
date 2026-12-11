@@ -1,4 +1,4 @@
-# Join saved row variances to a retail forecast export in packs.
+# Export row variances and join them to a retail forecast export in packs.
 weekly_key_columns <- c("week_start", "store_id", "sku")
 weekly_variance_column <- "Prediction variance from training noise"
 
@@ -131,51 +131,54 @@ weekly_rankings <- function(rows, top) {
        "Largest variances" = ranked(variance, variance, "Training-noise variance"))
 }
 
-weekly_number <- function(values) {
+report_number <- function(values) {
   trimws(formatC(values, digits = 12L, format = "g", decimal.mark = "."))
 }
 
-weekly_csv_lines <- function(rows) {
+report_csv_lines <- function(rows) {
   quote_csv <- function(values) paste0('"', gsub('"', '""', values, fixed = TRUE), '"')
-  columns <- lapply(rows, function(values) if (is.numeric(values)) weekly_number(values) else quote_csv(values))
+  columns <- lapply(rows, function(values) if (is.character(values)) quote_csv(values) else report_number(values))
   c(paste(quote_csv(names(rows)), collapse = ","), do.call(paste, c(unname(columns), sep = ",")))
 }
 
-weekly_markdown_lines <- function(tables, rows_path, outcomes_path, top) {
-  escape <- function(values) {
-    values <- gsub("&", "&amp;", values, fixed = TRUE)
-    values <- gsub("<", "&lt;", values, fixed = TRUE)
-    values <- gsub(">", "&gt;", values, fixed = TRUE)
-    values <- gsub("\\", "&#92;", values, fixed = TRUE)
-    gsub("([][_*~|\x60])", "\\\\\\1", values)
-  }
+escape_markdown_cell <- function(values) {
+  values <- gsub("&", "&amp;", values, fixed = TRUE)
+  values <- gsub("<", "&lt;", values, fixed = TRUE)
+  values <- gsub(">", "&gt;", values, fixed = TRUE)
+  values <- gsub("\\", "&#92;", values, fixed = TRUE)
+  gsub("([][_*~|\x60])", "\\\\\\1", values)
+}
+
+markdown_table_lines <- function(rows) {
   table_row <- function(columns) {
     paste0("| ", do.call(paste, c(unname(columns), sep = " | ")), " |")
   }
+  columns <- lapply(rows, function(values) {
+    if (is.character(values)) escape_markdown_cell(values) else report_number(values)
+  })
+  c(table_row(as.list(escape_markdown_cell(names(rows)))),
+    table_row(as.list(rep("---", ncol(rows)))), table_row(columns))
+}
+
+weekly_markdown_lines <- function(tables, rows_path, outcomes_path, top) {
   lines <- c("# Weekly forecast report", "",
-             sprintf("Inputs are %s and %s.", escape(basename(rows_path)), escape(basename(outcomes_path))), "",
+             sprintf("Inputs are %s and %s.", escape_markdown_cell(basename(rows_path)),
+                     escape_markdown_cell(basename(outcomes_path))), "",
              "Errors are in packs. Variances are in (packs)^2.",
              "Signed error is forecast minus actual. The error list ranks rows by absolute error.",
              "Net error is 100 times the total signed error divided by total actuals for each week and group.",
              "With positive total actuals, positive net error means overforecasting. NA marks an undefined percentage.",
              sprintf("Each list shows up to %d rows.", top))
   for (section in names(tables)) {
-    table <- tables[[section]]
-    columns <- lapply(table, function(values) if (is.numeric(values)) weekly_number(values) else escape(values))
-    lines <- c(lines, "", paste("##", section), "", table_row(as.list(escape(names(table)))),
-               table_row(as.list(rep("---", ncol(table)))), table_row(columns))
+    lines <- c(lines, "", paste("##", section), "", markdown_table_lines(tables[[section]]))
   }
   lines
 }
 
-write_weekly_report <- function(path, format, lines) {
-  temporary <- tempfile(".weekly-report-", tmpdir = dirname(path))
+write_report_file <- function(path, format, lines, prefix, cannot_write) {
+  temporary <- tempfile(prefix, tmpdir = dirname(path))
   on.exit(unlink(temporary))
-  cannot_write <- function(reason = "") {
-    stop("cannot write weekly report to ", encodeString(path, quote = "'"),
-         ". Use a writable output file.", reason, call. = FALSE)
-  }
-  written <- withCallingHandlers({
+  withCallingHandlers({
     out <- file(temporary, "wb")
     tryCatch({
       if (format == "csv") writeBin(as.raw(c(239L, 187L, 191L)), out)
@@ -183,6 +186,28 @@ write_weekly_report <- function(path, format, lines) {
     }, finally = close(out))
     file.rename(temporary, path)
   }, warning = function(warning) cannot_write(paste0(" ", conditionMessage(warning))))
+}
+
+write_row_report <- function(rows, path, format, run_summary) {
+  path <- path.expand(path)
+  lines <- if (format == "csv") report_csv_lines(rows) else {
+    units <- rows[["Variance units"]][1L]
+    rows[["Variance units"]] <- NULL
+    c(paste0("Variance units are ", escape_markdown_cell(units), ". ", run_summary), "",
+      markdown_table_lines(rows))
+  }
+  write_report_file(path, format, lines, ".row-report-", function(reason) {
+    stop("cannot write --rows ", encodeString(path, quote = "'"),
+         ". Use a writable output file.", reason, call. = FALSE)
+  })
+}
+
+write_weekly_report <- function(path, format, lines) {
+  cannot_write <- function(reason = "") {
+    stop("cannot write weekly report to ", encodeString(path, quote = "'"),
+         ". Use a writable output file.", reason, call. = FALSE)
+  }
+  written <- write_report_file(path, format, lines, ".weekly-report-", cannot_write)
   if (!written) cannot_write()
 }
 
@@ -208,14 +233,14 @@ weekly_report_main <- function(args) {
   }
   review <- weekly_review(args[1L], args[2L])
   summary <- weekly_summary(review$detail, review$week)
-  lines <- if (format == "csv") weekly_csv_lines(review$detail) else {
+  lines <- if (format == "csv") report_csv_lines(review$detail) else {
     tables <- c(list("Weekly summary" = summary), weekly_rankings(review$detail, top))
     weekly_markdown_lines(tables, args[1L], args[2L], top)
   }
   write_weekly_report(path, format, lines)
   worst <- which.max(summary$RMSE)
   cat(sprintf("Highest RMSE is %s packs (%s, %s) across %d matched rows.\n",
-              weekly_number(summary$RMSE[worst]), summary$Group[worst], summary$week_start[worst],
+              report_number(summary$RMSE[worst]), summary$Group[worst], summary$week_start[worst],
               sum(summary$Rows)))
   cat("Wrote weekly report to ", encodeString(args[3L]), ".\n", sep = "")
 }

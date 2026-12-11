@@ -174,7 +174,7 @@ Highest RMSE is 47.5955179963 packs (Regular, 2026-11-30) across 72 matched rows
 Wrote weekly report to weekly-review.md.
 ```
 
-The shorter command in the README writes the same tables to `examples/weekly.md`.
+The README command writes the same tables to `weekly.md` in the repository root.
 
 The report lists the input files, units, and list size above the tables. RMSE is in packs and average training-noise variance is in packs squared. Net error is 100 times the total signed error divided by total actuals for each week and group. With positive total actuals, positive net error means overforecasting. `NA` marks an undefined percentage.
 

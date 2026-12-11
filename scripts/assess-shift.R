@@ -3,6 +3,7 @@ script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1L])
 script_dir <- dirname(normalizePath(script, mustWork = TRUE))
 source(file.path(script_dir, "..", "R", "angle-budget.R"))
 source(file.path(script_dir, "feature-csv.R"))
+source(file.path(script_dir, "weekly-report.R"))
 
 leading_gap <- function(values, k, dimension) {
   values[k] - values[k + 1L] > dimension * .Machine$double.eps * values[1L]
@@ -273,51 +274,6 @@ print_comparison <- function(result, json, details, units, row_path, row_summary
 row_report_fields <- c("Comparison group", "Prediction variance from training noise",
                        "Variance units")
 
-write_row_report <- function(rows, path, format, run_summary) {
-  path <- path.expand(path)
-  temporary <- tempfile(".row-report-", tmpdir = dirname(path))
-  on.exit(unlink(temporary))
-  units <- rows[["Variance units"]][1L]
-  if (format == "md") rows[["Variance units"]] <- NULL
-  columns <- lapply(rows, function(values) {
-    if (is.character(values)) values else
-      trimws(formatC(values, digits = 12L, format = "g", decimal.mark = "."))
-  })
-  if (format == "csv") {
-    quote_csv <- function(values) paste0('"', gsub('"', '""', values, fixed = TRUE), '"')
-    text_columns <- vapply(rows, is.character, FALSE)
-    columns[text_columns] <- lapply(columns[text_columns], quote_csv)
-    lines <- c(paste(quote_csv(names(rows)), collapse = ","),
-               do.call(paste, c(unname(columns), sep = ",")))
-  } else {
-    escape_cell <- function(values) {
-      values <- gsub("&", "&amp;", values, fixed = TRUE)
-      values <- gsub("<", "&lt;", values, fixed = TRUE)
-      values <- gsub(">", "&gt;", values, fixed = TRUE)
-      values <- gsub("\\", "&#92;", values, fixed = TRUE)
-      gsub("([][_*~|\x60])", "\\\\\\1", values)
-    }
-    table_row <- function(columns) {
-      paste0("| ", do.call(paste, c(unname(columns), sep = " | ")), " |")
-    }
-    lines <- c(paste0("Variance units are ", escape_cell(units), ". ", run_summary), "",
-               table_row(as.list(escape_cell(names(rows)))),
-               table_row(as.list(rep("---", ncol(rows)))),
-               table_row(lapply(columns, escape_cell)))
-  }
-  withCallingHandlers({
-    out <- file(temporary, "wb")
-    tryCatch({
-      if (format == "csv") writeBin(as.raw(c(239L, 187L, 191L)), out)
-      writeLines(enc2utf8(lines), out, sep = if (format == "csv") "\r\n" else "\n", useBytes = TRUE)
-    }, finally = close(out))
-    file.rename(temporary, path)
-  }, warning = function(warning) {
-    stop("cannot write --rows ", encodeString(path, quote = "'"),
-         ". Use a writable output file. ", conditionMessage(warning), call. = FALSE)
-  })
-}
-
 comparison_main <- function(args, usage) {
   positional <- character()
   options <- list()
@@ -452,7 +408,6 @@ main <- function(args) {
     return(invisible(NULL))
   }
   if (identical(args[1L], "--weekly-report")) {
-    source(file.path(script_dir, "weekly-report.R"), local = TRUE)
     return(weekly_report_main(args[-1L]))
   }
   if ("--baseline" %in% args) return(comparison_main(args, comparison_usage))
