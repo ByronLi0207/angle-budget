@@ -191,6 +191,31 @@ test_fit_batch <- function() {
                 any(grepl("ambiguous", rejected, ignore.case = TRUE)),
                 any(grepl("Price", rejected, fixed = TRUE)), any(grepl("PRICE", rejected, fixed = TRUE)))
     },
+    "saved fit exports the current batch table as a keyed CSV" = function() {
+      writeLines(c(csv_header, "11/27/2026,0042,12.5,true,17",
+                   '11/27/2026,"00""43,East",10,false,18'), "current.csv")
+      writeLines(c(csv_header, "11/27/2026,0003,8,false,14"), "reference.csv")
+      options <- c("--baseline", "reference.csv", "--keys", "Store")
+      before <- run("csv-fit.rds", "current.csv", options)
+      writeLines("previous report", "meter-review.csv")
+      output <- run("csv-fit.rds", "current.csv", options, "--rows", "meter-review.csv")
+      require_success(output)
+      stopifnot(identical(output, c(before, "Wrote saved fit row report to meter-review.csv.")),
+                identical(readBin("meter-review.csv", "raw", n = 3L), as.raw(c(239, 187, 191))))
+      csv <- read.csv("meter-review.csv", check.names = FALSE, fileEncoding = "UTF-8-BOM",
+                      colClasses = c(Store = "character"))
+      se <- predict(csv_fit, data.frame(price = c(12.5, 10), promo = c(TRUE, FALSE),
+                                       temp_c = c(17, 18)), se.fit = TRUE)$se.fit
+      stopifnot(identical(names(csv), c("Row", "Store", "Prediction variance", "predict() se.fit")),
+                identical(csv$Row, 1:2), identical(csv$Store, c("0042", '00"43,East')))
+      close_to(csv[["Prediction variance"]], se^2)
+      close_to(csv[["predict() se.fit"]], se)
+
+      reference <- readLines("reference.csv")
+      require_error(run("csv-fit.rds", "current.csv", options, "--rows", "./reference.csv"),
+                    "--rows would overwrite an input file")
+      stopifnot(identical(readLines("reference.csv"), reference))
+    },
     "saved fit comparison leads with the actionable variance threshold" = function() {
       fit <- glm(am ~ wt + hp, data = mtcars, family = binomial())
       saveRDS(fit, "probability.rds")

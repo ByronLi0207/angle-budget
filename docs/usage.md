@@ -27,6 +27,28 @@ Promotion batch variance is 0.844691642882x regular. Flag 1 of 12 promotion rows
 
 The first table row is store `002`, SKU `OAT-1KG`, with variance `214.0327927502719` and standard error `14.62985962852248`.
 
+For a named `POSIXct` predictor, keep the fit's model frame and use whole-second UTC timestamps such as `2026-11-30T12:00:00Z`.
+Add `--rows FILE.csv` to save the displayed batch rows with their keys, variances, and standard errors. Import identifier and timestamp columns as Text to preserve their spelling.
+
+For example, save one hourly meter interval for spreadsheet review.
+
+```sh
+work=$(mktemp -d)
+Rscript --vanilla - "$work" <<'RS'
+folder <- commandArgs(TRUE)[1L]
+start <- as.POSIXct("2026-11-26 12:00:00", tz = "UTC")
+training <- data.frame(timestamp_utc = start + 0:3 * 86400, hourly_kwh = c(51, 52, 55, 60))
+saveRDS(lm(hourly_kwh ~ timestamp_utc, training), file.path(folder, "meter-fit.rds"))
+writeLines(c("Meter ID,timestamp_utc", "0042,2026-11-30T12:00:00Z"), file.path(folder, "current.csv"))
+RS
+Rscript --vanilla scripts/assess-shift.R --fit "$work/meter-fit.rds" "$work/current.csv" --keys 'Meter ID,timestamp_utc' --rows "$work/meter-review.csv"
+```
+
+```csv
+"Row","Meter ID","timestamp_utc","Prediction variance","predict() se.fit"
+1,"0042","2026-11-30T12:00:00Z",3.0000000000028924,1.7320508075697123
+```
+
 ## Export model matrices from a saved R fit
 
 Use a saved full-rank, unweighted `lm` with one numeric response and residual degrees of freedom. Save it with `saveRDS(fit, "demand-fit.rds")`. Keep the fitted model frame (the `lm` default) or set `x = TRUE` when fitting. Use the same formula and factor levels for both batches, with factors as named input columns. Built-in formula terms such as interactions and `poly()` reuse the information from the fit. Use a fit from a source you trust.

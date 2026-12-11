@@ -97,7 +97,7 @@ fit_batch_main <- function(args) {
   while (length(args)) {
     arg <- args[1L]
     args <- args[-1L]
-    if (arg %in% c("--baseline", "--limit", "--keys")) {
+    if (arg %in% c("--baseline", "--limit", "--keys", "--rows")) {
       if (!is.null(options[[arg]])) stop(arg, " may only be supplied once.", call. = FALSE)
       if (!length(args) || !nzchar(args[1L]) || startsWith(args[1L], "--")) {
         stop(arg, " needs a value.", call. = FALSE)
@@ -112,6 +112,17 @@ fit_batch_main <- function(args) {
   }
   if (length(paths) != 2L || any(!nzchar(paths))) {
     stop("--fit needs FIT.rds and BATCH.csv. Run with --help.", call. = FALSE)
+  }
+  row_path <- options[["--rows"]]
+  if (!is.null(row_path)) {
+    row_path <- path.expand(row_path)
+    if (tolower(tools::file_ext(row_path)) != "csv") {
+      stop("--fit --rows needs an output path ending in .csv.", call. = FALSE)
+    }
+    inputs <- path.expand(c(paths, options[["--baseline"]]))
+    if (normalizePath(row_path, mustWork = FALSE) %in% normalizePath(inputs, mustWork = FALSE)) {
+      stop("--rows would overwrite an input file. Choose a different output path.", call. = FALSE)
+    }
   }
   limit <- options[["--limit"]]
   if (!is.null(limit)) {
@@ -148,6 +159,15 @@ fit_batch_main <- function(args) {
   output <- c(fit_batch_headline(batch$variance, regular$variance, limit),
               paste(mappings, collapse = " "), "",
               markdown_table_lines(rows, model_input_number))
+  if (!is.null(row_path)) {
+    cannot_write <- function(reason = "") {
+      stop("cannot write --rows ", encodeString(row_path, quote = "'"),
+           ". Use a writable output file.", reason, call. = FALSE)
+    }
+    lines <- report_csv_lines(rows, model_input_number)
+    if (!write_report_file(row_path, "csv", lines, ".fit-rows-", cannot_write)) cannot_write()
+    output <- c(output, paste0("Wrote saved fit row report to ", row_path, "."))
+  }
   # Keep UTF-8 identifiers intact when the console uses another encoding.
   writeLines(enc2utf8(output), useBytes = TRUE)
 }

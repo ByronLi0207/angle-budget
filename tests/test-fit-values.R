@@ -54,6 +54,23 @@ test_fit_values <- function() {
         expect_error(output, c("line 2, column 1 ('Ship Date')", "YYYY-MM-DD"))
       }
     },
+    "saved fit reads UTC meter timestamps with exact header priority" = function() {
+      time <- as.POSIXct("2026-11-26 12:00:00", tz = "UTC") + 0:3 * 86400
+      data <- data.frame(timestamp_utc = time, hourly_kwh = c(51, 52, 55, 60))
+      saveRDS(lm(hourly_kwh ~ timestamp_utc, data), "meter.rds")
+      writeLines(c("Timestamp UTC", "2026-11-27T12:00:00Z", "2026-11-28T12:00:00Z"), "typical.csv")
+      output <- run("meter", "current.csv",
+                    c("Timestamp UTC,timestamp_utc,Order",
+                      "2026-11-27T12:00:00Z,2026-11-30T12:00:00Z,0042"),
+                    "--baseline", "typical.csv")
+      one_row(output, "0042", 3)
+      stopifnot(any(grepl("timestamp_utc <- 'timestamp_utc'", output, fixed = TRUE)),
+                any(grepl("timestamp_utc <- 'Timestamp UTC'", output, fixed = TRUE)))
+      for (value in c("2026-11-30T12:00:00", "2026-11-30T24:00:00Z", "2026-11-31T12:00:00Z")) {
+        output <- run("meter", "bad-time.csv", c("Timestamp UTC,Order", paste0(value, ",0042")))
+        expect_error(output, c("line 2, column 1 ('Timestamp UTC')", "YYYY-MM-DDTHH:MM:SSZ"))
+      }
+    },
     "saved fit rejects boolean labels for a continuous promotion predictor" = function() {
       output <- run("discount", "discount-flags.csv", c("Promotion,Order", "pass,0004"))
       expect_error(output, c("line 2, column 1 ('Promotion')", "decimal point"))

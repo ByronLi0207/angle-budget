@@ -172,6 +172,20 @@ read_fit_batch <- function(path, fit, keys = character()) {
         invalid(columns[[predictor]], "use a valid calendar date in YYYY-MM-DD format, such as 2026-06-07.", bad)
       }
       data[[predictor]] <- parsed_dates
+    } else if (inherits(training, "POSIXct")) {
+      timestamps <- trimws(values)
+      time_format <- "%Y-%m-%dT%H:%M:%SZ"
+      valid_format <- grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$", timestamps)
+      timestamps[!valid_format] <- NA_character_
+      parsed_times <- as.POSIXct(timestamps, format = time_format, tz = "UTC")
+      # A round trip catches times that R rolls over to the next day.
+      bad <- match(TRUE, is.na(parsed_times) | format(parsed_times, time_format, tz = "UTC") != timestamps)
+      if (!is.na(bad)) {
+        invalid(columns[[predictor]],
+                "use a valid UTC timestamp in YYYY-MM-DDTHH:MM:SSZ format, such as 2026-11-30T12:00:00Z.", bad)
+      }
+      attr(parsed_times, "tzone") <- attr(training, "tzone")
+      data[[predictor]] <- parsed_times
     } else if (!identical(fitted_class, "character")) {
       numbers <- fit_numeric(values)
       if (is.null(training) && identical(fitted_class, "numeric") &&
