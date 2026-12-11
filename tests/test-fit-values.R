@@ -85,6 +85,44 @@ test_fit_values <- function() {
       output <- run("volume", "grouped-volume.csv", c("Volume,Order", '"1,024.5",0006'))
       one_row(output, "0006", 0.03 * 1024.5^2)
     },
+    "saved fit reads decimal commas in the batch and baseline with an explicit flag" = function() {
+      writeLines(c("Volume", '"2,00"'), "comma-baseline.csv")
+      output <- run("volume", "localized-volume.csv", c("Volume,Order", '"1,234",0005'),
+                    "--decimal-comma", "--baseline", "comma-baseline.csv")
+      one_row(output, "0005", 0.03 * 1.234^2)
+      stopifnot(grepl("0.380689x regular", output[1L], fixed = TRUE))
+    },
+    "decimal comma preserves a single UTF-8 row and favors the exact predictor header" = function() {
+      key <- "Caf\u00e9-0009"
+      writeBin(charToRaw(enc2utf8(paste0('\ufeffVolume,volume,Order\r\n"999,0","1,234",', key, "\r\n"))),
+               "decimal-bom.csv")
+      args <- c("--vanilla", script, "--fit", "volume.rds", "decimal-bom.csv", "--keys", "order",
+                "--decimal-comma", "--include-mean", "--rows", "decimal-report.csv")
+      output <- suppressWarnings(system2(rscript, shQuote(args), stdout = TRUE, stderr = TRUE))
+      one_row(output, key, 0.03 * 1.234^2)
+      report <- read.csv("decimal-report.csv", check.names = FALSE, fileEncoding = "UTF-8-BOM",
+                         colClasses = c(order = "character"))
+      stopifnot(identical(report$order, key),
+                isTRUE(all.equal(report[["Predicted mean"]], 1.234 * coef(fits$volume)[[1L]])))
+      output <- run("volume", "conflicting-aliases.csv", c("Volume,VOLUME,Order", '"1,234","2,34",0009'),
+                    "--decimal-comma")
+      expect_error(output, c("ambiguous headers for 'volume'", "'Volume'", "'VOLUME'"))
+    },
+    "decimal comma rejects incomplete and mixed numeric fields before writing a report" = function() {
+      writeLines("previous report", "decimal-previous.csv")
+      for (value in c('"1,"', '"1.234,56"', '"1\u202f234,56"', "1.234", "1e-999", "1e999", "")) {
+        output <- run("volume", "bad-decimal.csv", c("Volume,Order", paste0(value, ",0010")),
+                      "--decimal-comma", "--rows", "decimal-previous.csv")
+        reason <- if (nzchar(value)) "no grouping" else "missing value"
+        expect_error(output, c("line 2, column 1 ('Volume')", reason))
+        stopifnot(identical(readLines("decimal-previous.csv"), "previous report"))
+      }
+      percent <- run("volume", "decimal-percent.csv", c("Volume,Order", '"1,25e2%",0011'),
+                     "--decimal-comma")
+      one_row(percent, "0011", 0.03 * 1.25^2)
+      flag <- run("flags", "decimal-flag.csv", c("Promoted,Order", '"1,000",0012'), "--decimal-comma")
+      one_row(flag, "0012", predict(fits$flags, data.frame(promoted = TRUE), se.fit = TRUE)$se.fit^2)
+    },
     "saved fit explains how to correct an empty numeric field" = function() {
       output <- run("volume", "missing-volume.csv", c("Volume,Order", "3,0012", ",0013"))
       expect_error(output, c("line 3, column 1 ('Volume')", "missing value", "remove the incomplete row"))

@@ -216,6 +216,67 @@ test_fit_batch <- function() {
                     "--rows would overwrite an input file")
       stopifnot(identical(readLines("reference.csv"), reference))
     },
+    "saved fit can include the response-scale predicted mean in both row formats" = function() {
+      training <- data.frame(event_flag = rep(0:1, each = 3L), boardings = c(18, 20, 22, 32, 35, 38))
+      fit <- glm(boardings ~ event_flag, data = training, family = poisson())
+      saveRDS(fit, "boarding-fit.rds")
+      writeLines(c("Route ID,Event Flag", "007,1", "012,0"), "service.csv")
+      output <- run("boarding-fit.rds", "service.csv", "--keys", "Route ID",
+                    "--include-mean", "--rows", "service-review.csv")
+      require_success(output)
+      csv <- read.csv("service-review.csv", check.names = FALSE, fileEncoding = "UTF-8-BOM",
+                      colClasses = c("Route ID" = "character"))
+      stopifnot(identical(csv[["Route ID"]], c("007", "012")),
+                identical(names(csv), c("Row", "Route ID", "Prediction variance",
+                                        "predict() se.fit", "Predicted mean")))
+      close_to(csv[["Predicted mean"]], c(35, 20))
+      table <- grep("^\\|", output, value = TRUE)
+      stopifnot(grepl("Predicted mean", table[1L], fixed = TRUE))
+      cells <- trimws(vapply(strsplit(table[-c(1L, 2L)], "|", fixed = TRUE), tail, "", n = 1L))
+      close_to(as.numeric(cells), c(35, 20))
+    },
+    "saved fit includes a mean for one BOM and CRLF row with a UTF-8 key and an exact predictor" = function() {
+      original <- Sys.getenv("LC_ALL", unset = NA_character_)
+      on.exit(if (is.na(original)) Sys.unsetenv("LC_ALL") else Sys.setenv(LC_ALL = original))
+      Sys.setenv(LC_ALL = "C")
+      store <- "00\u00e97"
+      writeBin(charToRaw(paste0("\ufeffStore,price,promo,Temperature C,temp_c\r\n",
+                                store, ",12.5,true,999,17\r\n")), "mean-windows.csv")
+      output <- run("csv-fit.rds", "mean-windows.csv", "--keys", "Store",
+                    "--include-mean", "--rows", "mean-windows-report.csv")
+      require_success(output)
+      stopifnot(any(grepl("temp_c <- 'temp_c'", output, fixed = TRUE, useBytes = TRUE)),
+                any(grepl(paste0("| 1 | ", store, " |"), output, fixed = TRUE, useBytes = TRUE)))
+      csv <- read.csv("mean-windows-report.csv", check.names = FALSE, fileEncoding = "UTF-8-BOM",
+                      colClasses = c(Store = "character"), encoding = "UTF-8")
+      expected <- predict(csv_fit, data.frame(price = 12.5, promo = TRUE, temp_c = 17), se.fit = TRUE)
+      stopifnot(nrow(csv) == 1L, identical(csv$Store, store))
+      close_to(csv[["Predicted mean"]], expected$fit)
+      close_to(csv[["Prediction variance"]], expected$se.fit^2)
+      close_to(csv[["predict() se.fit"]], expected$se.fit)
+    },
+    "saved fit reserves the predicted mean heading only when requested and preserves an existing report" = function() {
+      writeLines(c("Predicted mean,price,promo,temp_c", "batch-007,12.5,true,17"), "mean-key.csv")
+      output <- run("csv-fit.rds", "mean-key.csv", "--keys", "Predicted mean", "--rows", "mean-key-report.csv")
+      require_success(output)
+      csv <- read.csv("mean-key-report.csv", check.names = FALSE, fileEncoding = "UTF-8-BOM")
+      stopifnot(identical(names(csv), c("Row", "Predicted mean", "Prediction variance", "predict() se.fit")),
+                identical(csv[["Predicted mean"]], "batch-007"))
+      previous <- readBin("mean-key-report.csv", "raw", n = file.size("mean-key-report.csv"))
+      require_error(run("csv-fit.rds", "mean-key.csv", "--keys", "predicted MEAN",
+                        "--include-mean", "--rows", "mean-key-report.csv"),
+                    "--keys cannot use a name reserved for the saved fit report")
+      stopifnot(identical(readBin("mean-key-report.csv", "raw", n = length(previous) + 1L), previous))
+    },
+    "saved fit reports the invalid row without writing a partial predicted mean table" = function() {
+      training <- data.frame(rate = c(1, 2, 4, 8), quantity = c(2, 5, 7, 11))
+      saveRDS(lm(quantity ~ log(rate), training), "mean-domain-fit.rds")
+      writeLines(c("Batch,rate", "007,4", "008,0"), "mean-domain.csv")
+      output <- run("mean-domain-fit.rds", "mean-domain.csv", "--include-mean", "--keys", "Batch",
+                    "--rows", "mean-domain-report.csv")
+      require_error(output, "line 3, column 2 \\('rate'\\).*predicted mean or variance is unavailable")
+      stopifnot(!file.exists("mean-domain-report.csv"), !any(grepl("Predicted mean", output, fixed = TRUE)))
+    },
     "saved fit comparison leads with the actionable variance threshold" = function() {
       fit <- glm(am ~ wt + hp, data = mtcars, family = binomial())
       saveRDS(fit, "probability.rds")

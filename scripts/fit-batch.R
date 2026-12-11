@@ -17,8 +17,8 @@ read_batch_fit <- function(path) {
   fit
 }
 
-score_fit_batch <- function(path, fit, keys) {
-  batch <- read_fit_batch(path, fit, keys)
+score_fit_batch <- function(path, fit, keys, decimal_comma = FALSE) {
+  batch <- read_fit_batch(path, fit, keys, decimal_comma = decimal_comma)
   positions <- batch$predictor_positions
   columns <- sprintf("%d (%s)", positions, encodeString(batch$columns[names(positions)], quote = "'"))
   invalid_prediction <- function(reason, row = NULL) {
@@ -42,11 +42,15 @@ score_fit_batch <- function(path, fit, keys) {
                                conditionMessage(error)), row)
     }
   )
+  batch$mean <- as.numeric(prediction$fit)
   batch$se <- as.numeric(prediction$se.fit)
   batch$variance <- batch$se^2
-  bad <- which(!is.finite(prediction$fit) | !is.finite(batch$variance) |
+  if (length(batch$mean) != nrow(batch$data) || length(batch$variance) != nrow(batch$data)) {
+    invalid_prediction("the saved fit did not return one mean and standard error for each input row.")
+  }
+  bad <- which(!is.finite(batch$mean) | !is.finite(batch$variance) |
                  (batch$se != 0 & batch$variance == 0))
-  if (length(batch$variance) != nrow(batch$data) || length(bad)) {
+  if (length(bad)) {
     reason <- paste("the predicted mean or variance is unavailable.",
                     "Use input values within the range used by the fitted formula and check the fitted units.")
     if (!is.null(prediction_warning)) reason <- paste0(reason, " R reported: ", prediction_warning, ".")
@@ -97,8 +101,12 @@ fit_batch_main <- function(args) {
   while (length(args)) {
     arg <- args[1L]
     args <- args[-1L]
-    if (arg %in% c("--baseline", "--limit", "--keys", "--rows")) {
+    if (arg %in% c("--baseline", "--limit", "--keys", "--rows", "--decimal-comma", "--include-mean")) {
       if (!is.null(options[[arg]])) stop(arg, " may only be supplied once.", call. = FALSE)
+      if (arg %in% c("--decimal-comma", "--include-mean")) {
+        options[[arg]] <- TRUE
+        next
+      }
       if (!length(args) || !nzchar(args[1L]) || startsWith(args[1L], "--")) {
         stop(arg, " needs a value.", call. = FALSE)
       }
@@ -129,7 +137,9 @@ fit_batch_main <- function(args) {
     limit <- nonnegative_argument(limit, "--limit", "Use 0 or a representable limit.")
   }
   keys <- character()
+  include_mean <- isTRUE(options[["--include-mean"]])
   fields <- c("Row", "Prediction variance", "predict() se.fit")
+  if (include_mean) fields <- c(fields, "Predicted mean")
   if (!is.null(options[["--keys"]])) {
     keys <- trimws(strsplit(paste0(options[["--keys"]], ","), ",", fixed = TRUE)[[1L]])
     if (!length(keys) || any(!nzchar(keys)) || anyDuplicated(tolower(keys)) ||
@@ -141,9 +151,10 @@ fit_batch_main <- function(args) {
     }
   }
   fit <- read_batch_fit(path.expand(paths[1L]))
-  batch <- score_fit_batch(path.expand(paths[2L]), fit, keys)
+  decimal_comma <- isTRUE(options[["--decimal-comma"]])
+  batch <- score_fit_batch(path.expand(paths[2L]), fit, keys, decimal_comma)
   regular <- if (is.null(options[["--baseline"]])) NULL else
-    score_fit_batch(path.expand(options[["--baseline"]]), fit, character())
+    score_fit_batch(path.expand(options[["--baseline"]]), fit, character(), decimal_comma)
 
   used_columns <- function(label, columns) {
     mapping <- if (length(columns)) {
@@ -154,6 +165,7 @@ fit_batch_main <- function(args) {
   rows <- data.frame(Row = seq_along(batch$variance), batch$keys, check.names = FALSE)
   rows[[fields[2L]]] <- batch$variance
   rows[[fields[3L]]] <- batch$se
+  if (include_mean) rows[["Predicted mean"]] <- batch$mean
   mappings <- if (is.null(regular)) used_columns("Batch", batch$columns) else
     c(used_columns("Promotion", batch$columns), used_columns("Regular", regular$columns))
   output <- c(fit_batch_headline(batch$variance, regular$variance, limit),

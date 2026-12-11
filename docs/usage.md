@@ -27,6 +27,28 @@ Promotion batch variance is 0.844691642882x regular. Flag 1 of 12 promotion rows
 
 The first table row is store `002`, SKU `OAT-1KG`, with variance `214.0327927502719` and standard error `14.62985962852248`.
 
+Add `--include-mean` to show `Predicted mean` in the table and in the CSV from `--rows`. This value is in the response units, such as boardings for a Poisson model.
+
+```sh
+work=$(mktemp -d)
+Rscript --vanilla -e 'd <- data.frame(event_flag = rep(0:1, each = 3), boardings = c(18, 20, 22, 32, 35, 38)); saveRDS(glm(boardings ~ event_flag, data = d, family = poisson()), commandArgs(TRUE)[1L])' "$work/boarding-fit.rds"
+printf '%s\n' 'Route ID,Event Flag' '007,1' > "$work/service.csv"
+Rscript --vanilla scripts/assess-shift.R --fit "$work/boarding-fit.rds" "$work/service.csv" --keys 'Route ID' --include-mean --rows "$work/service-review.csv"
+```
+
+Route `007` has a predicted mean of about 35 boardings.
+
+For comma-delimited measurement exports with decimal commas, add `--decimal-comma` for both saved-fit batches. Quote values that contain commas, as in `"1,234"` for `1.234`, include digits after the decimal comma, and export without thousands separators.
+
+```sh
+work=$(mktemp -d)
+Rscript --vanilla -e 'd <- data.frame(probe_reading = 1:4, measured_mm = c(13, 13, 15, 19)); saveRDS(lm(measured_mm ~ probe_reading, d), commandArgs(TRUE)[1L])' "$work/inspection-fit.rds"
+printf '%s\n' 'Lot ID,Probe Reading' '0008,"1,234"' > "$work/inspection.csv"
+Rscript --vanilla scripts/assess-shift.R --fit "$work/inspection-fit.rds" "$work/inspection.csv" --keys 'Lot ID' --decimal-comma
+```
+
+The batch mean prediction variance is `1.1411024` square millimeters for lot `0008`.
+
 For a named `POSIXct` predictor, keep the fit's model frame and use whole-second UTC timestamps such as `2026-11-30T12:00:00Z`.
 Add `--rows FILE.csv` to save the displayed batch rows with their keys, variances, and standard errors. Import identifier and timestamp columns as Text to preserve their spelling.
 
@@ -257,7 +279,7 @@ The report lists the input files, units, and list size above the tables. Markdow
 **Largest errors** ranks by absolute error and shows forecast minus actual. The first row is `2026-11-30`, `002`, `SKU-COFFEE-340G` at +132 packs. The first row under **Largest variances** is `11/30/2026`, `019`, `SKU-PASTA-500G` at 69 packs squared. Each list covers the full export, with up to 10 rows. Add `--top N` to change the size. Ties follow the order in the row report.
 
 - For your own data, make the first CSV with `--rows row-review.csv --keys week_start,store_id,sku --response-unit packs` in the batch comparison above. Use the actual batch headers in `--keys`, for example `--keys 'Week Start,Store ID,SKU'`. Export `forecast_packs` and `actual_packs` for the same keys in the second CSV. Keep one row per key in each file. Restore missing forecasts or actuals from the source, or omit that key from both CSVs.
-- Headers can differ in case and surrounding spaces. Weekly inputs also accept `Week Start`, `Store ID`, `Forecast Packs`, and `Actual Packs`. Dates can use `YYYY-MM-DD`, `YYYY/MM/DD`, or month-first `M/D/YYYY`. Convert day-first exports using the source locale and save dates as `YYYY-MM-DD` in both inputs. For example, UK `07/12/2026` becomes `2026-12-07`. Store and SKU codes match as case-sensitive text after trimming outer spaces. The lists keep the original keys from the row report.
+- Headers can differ in case and surrounding spaces. Weekly inputs also accept `Week Start`, `Store ID`, `Forecast Packs`, and `Actual Packs`. Dates can use `YYYY-MM-DD`, `YYYY/MM/DD`, or month-first `M/D/YYYY`. Use `--outcomes-day-first` when the outcomes export uses `D/M/YYYY`, so `07/12/2026` means December 7. Use year-first dates for any mix of month-first and day-first source dates in the same file. Store and SKU codes match as case-sensitive text after trimming outer spaces. The lists keep the original keys from the row report.
 
 Use a `.csv` output path for an Excel import. Each matched key has one row with its group, forecast, actual, signed error, variance, and variance units. The CSV keeps the row report order and includes every match. Import the three key columns as Text to preserve leading zeros and date spellings.
 
@@ -269,6 +291,16 @@ Rscript --vanilla scripts/assess-shift.R --weekly-report examples/weekly-rows.cs
 "week_start","store_id","sku","Group","forecast_packs","actual_packs","error_packs","Training-noise variance","Variance units"
 "11/23/2026","002","SKU-COFFEE-340G","Holdout",678,653,25,27.4530682675,"(packs)^2"
 ```
+
+To try a day-first outcomes export with the same rows, rewrite the two month-first dates in the bundled outcomes.
+
+```sh
+work=$(mktemp -d)
+sed -e 's/^"11\/23\/2026"/"23\/11\/2026"/' -e 's/^"11\/30\/2026"/"30\/11\/2026"/' examples/weekly-outcomes.csv > "$work/uk-outcomes.csv"
+Rscript --vanilla scripts/assess-shift.R --weekly-report examples/weekly-rows.csv "$work/uk-outcomes.csv" "$work/uk-review.csv" --outcomes-day-first
+```
+
+The report matches 72 rows. The highest RMSE is 47.6 packs (Baseline, 2026-11-30), rounded to one decimal place.
 
 ### Run the weekly handoff from start to finish
 

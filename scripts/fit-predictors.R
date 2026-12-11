@@ -46,25 +46,29 @@ match_fit_columns <- function(headers, fields, invalid, assigned = integer()) {
   setNames(positions, fields)
 }
 
-fit_boolean <- function(values) {
+fit_boolean <- function(values, decimal_comma = FALSE) {
   lookup <- c(true = 1, t = 1, yes = 1, pass = 1, false = 0, f = 0, no = 0, fail = 0)
   flags <- unname(lookup[tolower(trimws(values))])
   missing <- is.na(flags)
-  numeric <- fit_numeric(values[missing])
+  numeric <- fit_numeric(values[missing], decimal_comma)
   numeric[!numeric %in% c(0, 1)] <- NA_real_
   flags[missing] <- numeric
   flags
 }
 
-fit_numeric <- function(values) {
+fit_numeric <- function(values, decimal_comma = FALSE) {
   values <- trimws(values)
   percent <- endsWith(values, "%")
   values[percent] <- trimws(sub("%$", "", values[percent]))
-  integer <- "(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[0-9]+)"
-  number <- paste0("^[-+]?(?:", integer, "(?:\\.[0-9]*)?|\\.[0-9]+)(?:[Ee][-+]?[0-9]+)?$")
+  mantissa <- if (decimal_comma) {
+    "(?:[0-9]+(?:,[0-9]+)?|,[0-9]+)"
+  } else {
+    "(?:(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[0-9]+)(?:\\.[0-9]*)?|\\.[0-9]+)"
+  }
+  number <- paste0("^[-+]?", mantissa, "(?:[Ee][-+]?[0-9]+)?$")
   valid <- grepl(number, values, perl = TRUE)
   parsed <- rep(NA_real_, length(values))
-  parsed[valid] <- as.numeric(gsub(",", "", values[valid], fixed = TRUE))
+  parsed[valid] <- as.numeric(gsub(",", if (decimal_comma) "." else "", values[valid], fixed = TRUE))
   # A percent sign specifies a fraction in the fitted units.
   parsed[percent] <- parsed[percent] / 100
   nonzero <- grepl("^[-+]?[0-9,.]*[1-9]", values)
@@ -72,7 +76,7 @@ fit_numeric <- function(values) {
   parsed
 }
 
-read_fit_batch <- function(path, fit, keys = character()) {
+read_fit_batch <- function(path, fit, keys = character(), decimal_comma = FALSE) {
   invalid_csv <- function(line, column, reason) {
     stop(sprintf("%s: line %d, column %s: %s", encodeString(path), line, column, reason),
          call. = FALSE)
@@ -148,7 +152,7 @@ read_fit_batch <- function(path, fit, keys = character()) {
       level_boolean <- fit_boolean(levels)
       if (length(levels) == 2L && setequal(level_boolean, c(0, 1))) {
         missing <- is.na(labels)
-        labels[missing] <- levels[match(fit_boolean(values[missing]), level_boolean)]
+        labels[missing] <- levels[match(fit_boolean(values[missing], decimal_comma), level_boolean)]
       }
       bad <- match(TRUE, is.na(labels))
       if (!is.na(bad)) {
@@ -158,7 +162,7 @@ read_fit_batch <- function(path, fit, keys = character()) {
       }
       data[[predictor]] <- factor(labels, levels = levels, ordered = identical(fitted_class, "ordered"))
     } else if (identical(fitted_class, "logical")) {
-      logical_values <- fit_boolean(values)
+      logical_values <- fit_boolean(values, decimal_comma)
       bad <- match(TRUE, is.na(logical_values))
       if (!is.na(bad)) invalid(columns[[predictor]], "use TRUE/FALSE, pass/fail or 1/0.", bad)
       data[[predictor]] <- as.logical(logical_values)
@@ -187,7 +191,7 @@ read_fit_batch <- function(path, fit, keys = character()) {
       attr(parsed_times, "tzone") <- attr(training, "tzone")
       data[[predictor]] <- parsed_times
     } else if (!identical(fitted_class, "character")) {
-      numbers <- fit_numeric(values)
+      numbers <- fit_numeric(values, decimal_comma)
       if (is.null(training) && identical(fitted_class, "numeric") &&
           predictor %in% colnames(fit[["x"]])) {
         training <- fit[["x"]][, predictor]
@@ -195,13 +199,16 @@ read_fit_batch <- function(path, fit, keys = character()) {
       binary <- is.numeric(training) && length(training) && all(training %in% c(0, 1))
       if (binary) {
         missing <- is.na(numbers)
-        numbers[missing] <- fit_boolean(values[missing])
+        numbers[missing] <- fit_boolean(values[missing], decimal_comma)
       }
       bad <- match(FALSE, is.finite(numbers))
       if (!is.na(bad)) {
         field <- trimws(values[bad])
         reason <- if (tolower(field) %in% c("", "na", "n/a")) {
           "missing value. Supply the original number or remove the incomplete row."
+        } else if (decimal_comma) {
+          paste('use a finite decimal such as "12,5", with no grouping.',
+                "Quote fields that contain a comma and include digits after the decimal mark.")
         } else if (grepl(",", field, fixed = TRUE)) {
           paste("use a decimal point, such as 12.5. If a comma groups thousands,",
                 'write groups of three digits and quote the field, such as "1,024.5".')

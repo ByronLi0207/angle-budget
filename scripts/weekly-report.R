@@ -7,19 +7,20 @@ weekly_group_labels <- c(holdout = "Holdout", baseline = "Baseline")
 weekly_reserved_columns <- c(weekly_key_columns, "Group", "forecast_packs", "actual_packs", "error_packs",
                              "Training-noise variance", "Variance units", "Signed error")
 
-weekly_dates <- function(values) {
+weekly_dates <- function(values, day_first = FALSE) {
   values <- trimws(values)
   dates <- rep(as.Date(NA), length(values))
   iso <- grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", values)
   year_first <- grepl("^[0-9]{4}/[0-9]{2}/[0-9]{2}$", values)
-  month_first <- grepl("^[0-9]{1,2}/[0-9]{1,2}/[0-9]{4}$", values)
+  year_last <- grepl("^[0-9]{1,2}/[0-9]{1,2}/[0-9]{4}$", values)
   dates[iso] <- as.Date(values[iso], "%Y-%m-%d")
   dates[year_first] <- as.Date(values[year_first], "%Y/%m/%d")
-  dates[month_first] <- as.Date(values[month_first], "%m/%d/%Y")
+  dates[year_last] <- as.Date(values[year_last], if (day_first) "%d/%m/%Y" else "%m/%d/%Y")
   format(dates, "%Y-%m-%d")
 }
 
-read_weekly_csv <- function(path, numbers, labels = character(), text_columns = character()) {
+read_weekly_csv <- function(path, numbers, labels = character(), text_columns = character(),
+                            day_first = FALSE) {
   values <- read_feature_csv(path, numbers, allow_extra = TRUE,
                             row_keys = c(weekly_key_columns, labels), report_input = TRUE,
                             text_columns = text_columns, column_aliases = weekly_column_aliases)
@@ -29,14 +30,16 @@ read_weekly_csv <- function(path, numbers, labels = character(), text_columns = 
     stop(sprintf("%s: line %d, column %s: %s", encodeString(path), lines[row], column, reason),
          call. = FALSE)
   }
-  week <- weekly_dates(keys$week_start)
+  week <- weekly_dates(keys$week_start, day_first)
   bad_date <- match(TRUE, is.na(week))
   if (!is.na(bad_date)) {
     date <- encodeString(trimws(keys$week_start[bad_date]), quote = "'")
-    invalid(bad_date, "'week_start'", paste(
-      "invalid date", paste0(date, "."),
+    guidance <- if (day_first) {
+      "Use YYYY-MM-DD, YYYY/MM/DD, or D/M/YYYY (day first)."
+    } else {
       "Use YYYY-MM-DD, YYYY/MM/DD, or M/D/YYYY (month first). Convert day-first dates to YYYY-MM-DD."
-    ))
+    }
+    invalid(bad_date, "'week_start'", paste("invalid date", paste0(date, "."), guidance))
   }
   store <- enc2utf8(trimws(keys$store_id))
   sku <- enc2utf8(trimws(keys$sku))
@@ -55,9 +58,10 @@ populated_columns <- function(columns) {
   columns[vapply(columns, function(values) any(nzchar(trimws(values))), FALSE)]
 }
 
-weekly_review <- function(rows_path, outcomes_path, keep, group_by, labels) {
+weekly_review <- function(rows_path, outcomes_path, keep, group_by, labels, outcomes_day_first = FALSE) {
   rows <- read_weekly_csv(rows_path, weekly_variance_column, c("Comparison group", "Variance units"))
-  outcomes <- read_weekly_csv(outcomes_path, c("forecast_packs", "actual_packs"), text_columns = names(keep))
+  outcomes <- read_weekly_csv(outcomes_path, c("forecast_packs", "actual_packs"),
+                              text_columns = names(keep), day_first = outcomes_day_first)
   group_order <- match(tolower(trimws(rows$keys[["Comparison group"]])), names(labels))
   bad_group <- match(TRUE, is.na(group_order))
   if (!is.na(bad_group)) {
@@ -78,10 +82,14 @@ weekly_review <- function(rows_path, outcomes_path, keep, group_by, labels) {
   unmatched <- function(source, row, other_path) {
     store <- encodeString(trimws(source$keys$store_id[row]), quote = "'")
     sku <- encodeString(trimws(source$keys$sku[row]), quote = "'")
+    guidance <- if (outcomes_day_first) {
+      "Check the date order in each export."
+    } else {
+      "Convert day-first dates to YYYY-MM-DD."
+    }
     source$invalid(row, "'week_start, store_id, sku'", sprintf(
-      paste("no matching key in %s for week %s, store %s, and SKU %s.",
-            "Match all three keys in both CSVs. Convert day-first dates to YYYY-MM-DD."),
-      encodeString(other_path), source$week[row], store, sku
+      "no matching key in %s for week %s, store %s, and SKU %s. Match all three keys in both CSVs. %s",
+      encodeString(other_path), source$week[row], store, sku, guidance
     ))
   }
   missing_outcome <- match(TRUE, is.na(linked))
@@ -305,11 +313,12 @@ weekly_report_main <- function(args) {
   flags <- args[-(1:3)]
   while (length(flags)) {
     flag <- flags[1L]
-    if (!flag %in% c("--summary", "--top", "--keep-columns", "--group-by", "--holdout-label", "--baseline-label")) {
+    if (!flag %in% c("--summary", "--outcomes-day-first", "--top", "--keep-columns", "--group-by",
+                     "--holdout-label", "--baseline-label")) {
       stop("unknown weekly report option ", flag, ". Run with --help.", call. = FALSE)
     }
     if (!is.null(options[[flag]])) stop(flag, " may only be supplied once.", call. = FALSE)
-    if (flag == "--summary") {
+    if (flag %in% c("--summary", "--outcomes-day-first")) {
       options[[flag]] <- TRUE
       flags <- flags[-1L]
       next
@@ -375,7 +384,8 @@ weekly_report_main <- function(args) {
   if (normalizePath(path, mustWork = FALSE) %in% normalizePath(args[1:2], mustWork = FALSE)) {
     stop("weekly report would overwrite an input file. Choose a different output path.", call. = FALSE)
   }
-  review <- weekly_review(args[1L], args[2L], keep, group_by, labels)
+  review <- weekly_review(args[1L], args[2L], keep, group_by, labels,
+                          outcomes_day_first = isTRUE(options[["--outcomes-day-first"]]))
   summary <- weekly_summary(review, if (summary_csv) breakdown_label)
   lines <- if (summary_csv) {
     table <- summary[c(names(summary)[1L], "Group", breakdown_label, "Rows", "RMSE", "WAPE (%)")]

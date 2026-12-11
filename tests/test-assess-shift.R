@@ -868,6 +868,53 @@ run_tests <- function() {
                3L, "week_start", paste0("30/11/2026.*", day_first_hint))
   cat("PASS weekly report explains how to convert an invalid day-first date\n")
 
+  writeLines(c(weekly_header, sub("2026-10-05", "12/7/2026", input_row)), "UK rows.csv")
+  writeLines(c(outcomes_header, sub("10/5/2026", "07/12/2026", input_outcome)), "UK outcomes.csv")
+  check_weekly_output(weekly_report("UK review.csv", "UK rows.csv", "UK outcomes.csv",
+                                   "--outcomes-day-first"), "UK review.csv")
+  uk_review <- read_utf8_csv("UK review.csv")
+  stopifnot(identical(uk_review$week_start, "12/7/2026"),
+            identical(uk_review$store_id, "001"), identical(uk_review$error_packs, "3"))
+  cat("PASS weekly report joins day-first outcomes to a month-first row report\n")
+
+  uk_flag <- "--outcomes-day-first"
+  uk_rows <- "UK date-order rows.csv"
+  uk_outcomes <- "UK date-order outcomes.csv"
+  uk_output <- "UK date-order review.csv"
+  writeLines(c(weekly_header, "2026-12-07,001,A01,holdout,4,(packs)^2",
+               "2026-07-12,001,A01,baseline,3,(packs)^2"), uk_rows)
+  writeLines(c(outcomes_header, "12/07/2026,001,A01,20,22", "07/12/2026,001,A01,20,13"), uk_outcomes)
+  check_weekly_output(weekly_report(uk_output, uk_rows, uk_outcomes, uk_flag), uk_output)
+  uk_dates <- read_utf8_csv(uk_output)
+  stopifnot(identical(uk_dates$week_start, c("2026-12-07", "2026-07-12")),
+            identical(uk_dates$actual_packs, c("13", "22")),
+            identical(uk_dates$error_packs, c("7", "-2")))
+  check_weekly_output(weekly_report(uk_output, uk_rows, uk_outcomes), uk_output)
+  stopifnot(identical(read_utf8_csv(uk_output)$error_packs, c("-2", "7")))
+  cat("PASS day-first outcomes keep December and July actuals distinct and preserve the default date order\n")
+
+  write_export(c(weekly_header, sprintf("2026/12/07,007,%s,holdout,4,(packs)^2", accented_sku)), uk_rows)
+  uk_headers <- paste0(outcomes_header, ",Week Start,Actual Packs")
+  uk_single <- sprintf('7/12/2026,007,%s,"1,034.5","1,004.5",07/12/2025,999', accented_sku)
+  write_export(c(uk_headers, uk_single), uk_outcomes)
+  check_weekly_output(weekly_report(uk_output, uk_rows, uk_outcomes, uk_flag), uk_output)
+  uk_exact <- read_utf8_csv(uk_output)
+  stopifnot(identical(uk_exact$week_start, "2026/12/07"), identical(uk_exact$store_id, "007"),
+            identical(uk_exact$sku, accented_sku), identical(uk_exact$actual_packs, "1004.5"),
+            identical(uk_exact$error_packs, "30"))
+  cat("PASS one-row BOM and CRLF day-first outcomes preserve UTF-8 keys and prefer exact headers\n")
+
+  write_export(c(uk_headers, sub("7/12/2026", "31/02/2026", uk_single, fixed = TRUE)), uk_outcomes)
+  expect_weekly_failure(weekly_report(failure_csv, uk_rows, uk_outcomes, uk_flag),
+                        c(uk_outcomes, "line 2, column", "week_start", "31/02/2026", "day first"))
+  write_export(c(uk_headers, sub("7/12/2026", "", uk_single, fixed = TRUE)), uk_outcomes)
+  expect_weekly_failure(weekly_report(failure_csv, uk_rows, uk_outcomes, uk_flag),
+                        c(uk_outcomes, "line 2, column", "week_start", "empty|missing"))
+  write_export(c(uk_headers, uk_single, sub("7/12/2026", "2026/12/07", uk_single, fixed = TRUE)), uk_outcomes)
+  expect_weekly_failure(weekly_report(failure_csv, uk_rows, uk_outcomes, uk_flag),
+                        c(uk_outcomes, "line 3, column", "duplicate key first seen on line 2"))
+  cat("PASS day-first outcomes reject invalid, blank and normalized duplicate dates without replacing output\n")
+
   writeLines(c(weekly_header, sub("2026-10-05", "05/10/2026", input_row)), bad_rows)
   writeLines(c(outcomes_header, input_outcome, sub("10/5/2026", "05/10/2026", input_outcome)), bad_actuals)
   unmatched_date_patterns <- c("no matching key", "week 2026-05-10", "001", "A01", day_first_hint)
