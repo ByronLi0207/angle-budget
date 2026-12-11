@@ -23,8 +23,8 @@ test_fit_values <- function() {
                log_volume = lm(sales ~ log(volume), training))
   for (model in names(fits)) saveRDS(fits[[model]], paste0(model, ".rds"))
 
-  run_file <- function(model, filename, ...) {
-    args <- c("--vanilla", script, "--fit", paste0(model, ".rds"), filename, "--keys", "order", ...)
+  run_file <- function(model, filename, ..., keys = "order") {
+    args <- c("--vanilla", script, "--fit", paste0(model, ".rds"), filename, "--keys", keys, ...)
     suppressWarnings(system2(rscript, shQuote(args), stdout = TRUE, stderr = TRUE))
   }
   run <- function(model, filename, lines, ...) {
@@ -77,6 +77,40 @@ test_fit_values <- function() {
       for (value in c("2026-11-30T12:00:00", "2026-11-30T24:00:00Z", "2026-11-31T12:00:00Z")) {
         output <- run("meter", "bad-time.csv", c("Timestamp UTC,Order", paste0(value, ",0042")))
         expect_error(output, c("line 2, column 1 ('Timestamp UTC')", "YYYY-MM-DDTHH:MM:SSZ"))
+      }
+    },
+    "saved fit scores offset and fractional timestamps while preserving the original keys" = function() {
+      start <- as.POSIXct("2026-12-08 07:30:00", tz = "UTC")
+      calibration <- data.frame(observed_at = start + 0:3 * 900, drift_c = c(0.1, 0.1, 0.3, 0.7))
+      fit <- lm(drift_c ~ observed_at, calibration)
+      saveRDS(fit, "drift.rds")
+      timestamps <- c("2026-12-07T23:52:30.125-08:00", "2026-12-08T13:22:30.125+05:30",
+                      "2026-12-08T07:52:30.125Z", "2026-12-08T08:15:00Z")
+      orders <- sprintf("%04d", seq_along(timestamps))
+      writeLines(c("Observed At", timestamps[3L]), "drift-reference.csv")
+      output <- run("drift", "logger.csv",
+                    c("Observed At,observed_at,Order", paste("unused", timestamps, orders, sep = ",")),
+                    "--baseline", "drift-reference.csv", "--include-mean", "--include-flags",
+                    "--rows", "drift-review.csv", keys = "order,observed_at")
+      if (!is.null(attr(output, "status"))) stop(paste(output, collapse = "\n"), call. = FALSE)
+      report <- read_utf8_report("drift-review.csv")
+      instant <- start + c(rep(1350.125, 3L), 2700)
+      expected <- predict(fit, data.frame(observed_at = instant), se.fit = TRUE)
+      stopifnot(identical(report$order, orders),
+                identical(report$observed_at, timestamps),
+                isTRUE(all.equal(report[["Prediction variance"]], unname(expected$se.fit^2), tolerance = 1e-10)),
+                isTRUE(all.equal(report[["Predicted mean"]], unname(expected$fit), tolerance = 1e-10)),
+                identical(report[["Above variance limit"]], c("No", "No", "No", "Yes")),
+                grepl("Flag 1 of 4 promotion rows", output[1L], fixed = TRUE))
+
+      previous <- readLines("drift-review.csv")
+      for (value in c("2026-12-08T07:52:30.125", "2026-12-08T07:52:30.+08:00",
+                      "2026-12-08T07:52:30+08:60", "2026-12-08T07:52:30+24:00",
+                      "2026-12-08T07:52:60.125Z", "2026-02-29T07:52:30.125-08:00")) {
+        output <- run("drift", "bad-logger.csv", c("Observed At,Order", paste0(value, ",0042")),
+                      "--rows", "drift-review.csv")
+        expect_error(output, c("line 2, column 1 ('Observed At')", "valid timestamp"))
+        stopifnot(identical(readLines("drift-review.csv"), previous))
       }
     },
     "saved fit rejects boolean labels for a continuous promotion predictor" = function() {

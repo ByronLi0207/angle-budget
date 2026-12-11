@@ -72,26 +72,27 @@ Rscript --vanilla scripts/assess-shift.R --fit "$work/turbidity.rds" "$work/turb
 
 Sample `0042` has a predicted mean of `9.5` NTU and a mean-response variance of `1.725` square NTU.
 
-For a named `POSIXct` predictor, keep the fit's model frame and use whole-second UTC timestamps such as `2026-11-30T12:00:00Z`.
+For a named `POSIXct` predictor, keep the fit's model frame and use timestamps with `Z` or a signed `HH:MM` offset, with optional fractional seconds. A timestamp selected with `--keys` keeps its original text in the report.
 Add `--rows FILE.csv` to save the displayed batch rows with their keys, variances, and standard errors. Import identifier and timestamp columns as Text to preserve their spelling.
 
-For example, save one hourly meter interval for spreadsheet review.
+This probe logger records local time and the reference file records the same instant in UTC.
 
 ```sh
 work=$(mktemp -d)
 Rscript --vanilla - "$work" <<'RS'
 folder <- commandArgs(TRUE)[1L]
-start <- as.POSIXct("2026-11-26 12:00:00", tz = "UTC")
-training <- data.frame(timestamp_utc = start + 0:3 * 86400, hourly_kwh = c(51, 52, 55, 60))
-saveRDS(lm(hourly_kwh ~ timestamp_utc, training), file.path(folder, "meter-fit.rds"))
-writeLines(c("Meter ID,timestamp_utc", "0042,2026-11-30T12:00:00Z"), file.path(folder, "current.csv"))
+start <- as.POSIXct("2026-12-08 07:30:00", tz = "UTC")
+calibration <- data.frame(observed_at = start + 0:3 * 900, drift_c = c(0.1, 0.1, 0.3, 0.7))
+saveRDS(lm(drift_c ~ observed_at, calibration), file.path(folder, "drift-fit.rds"))
+writeLines(c("Probe ID,Observed At", "0042,2026-12-08T00:07:30.500-08:00"), file.path(folder, "logger.csv"))
+writeLines(c("observed_at", "2026-12-08T08:07:30.500Z"), file.path(folder, "reference.csv"))
 RS
-Rscript --vanilla scripts/assess-shift.R --fit "$work/meter-fit.rds" "$work/current.csv" --keys 'Meter ID,timestamp_utc' --rows "$work/meter-review.csv"
+Rscript --vanilla scripts/assess-shift.R --fit "$work/drift-fit.rds" "$work/logger.csv" --baseline "$work/reference.csv" --keys 'Probe ID,Observed At' --include-mean --include-flags --rows "$work/drift-review.csv"
 ```
 
 ```csv
-"Row","Meter ID","timestamp_utc","Prediction variance","predict() se.fit"
-1,"0042","2026-11-30T12:00:00Z",3.0000000000028924,1.7320508075697123
+"Row","Probe ID","Observed At","Prediction variance","predict() se.fit","Predicted mean","Above variance limit"
+1,"0042","2026-12-08T00:07:30.500-08:00",0.009004445678167298,0.094891757693528353,0.5001111111397524,"No"
 ```
 
 ## Export model matrices from a saved R fit

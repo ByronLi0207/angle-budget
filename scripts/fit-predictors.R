@@ -76,6 +76,32 @@ fit_numeric <- function(values, decimal_comma = FALSE) {
   parsed
 }
 
+fit_timestamps <- function(values) {
+  timestamps <- trimws(values)
+  time_pattern <- "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+  zone_pattern <- "(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])"
+  valid_format <- grepl(paste0(time_pattern, "(\\.[0-9]+)?", zone_pattern, "$"), timestamps)
+  timestamps[!valid_format] <- NA_character_
+
+  whole_seconds <- substr(timestamps, 1L, 19L)
+  time_format <- "%Y-%m-%dT%H:%M:%S"
+  parsed <- as.POSIXct(whole_seconds, format = time_format, tz = "UTC")
+  # Validate the local calendar and clock before applying the offset.
+  rolled_over <- which(format(parsed, time_format, tz = "UTC") != whole_seconds)
+  parsed[rolled_over] <- NA
+
+  suffix <- substring(timestamps, 20L)
+  zone <- sub("^\\.[0-9]+", "", suffix)
+  zone[which(zone == "Z")] <- "+00:00"
+  offset_sign <- ifelse(startsWith(zone, "-"), -1, 1)
+  offset_hours <- as.integer(substr(zone, 2L, 3L))
+  offset_minutes <- as.integer(substr(zone, 5L, 6L))
+  offset_seconds <- offset_sign * (3600 * offset_hours + 60 * offset_minutes)
+  fraction <- sub("[Z+-].*$", "", suffix)
+  fraction[which(fraction == "")] <- "0"
+  parsed - offset_seconds + as.numeric(fraction)
+}
+
 read_fit_batch <- function(path, fit, keys = character(), decimal_comma = FALSE, separator = ",") {
   invalid_csv <- function(line, column, reason) {
     stop(sprintf("%s: line %d, column %s: %s", encodeString(path), line, column, reason),
@@ -178,16 +204,12 @@ read_fit_batch <- function(path, fit, keys = character(), decimal_comma = FALSE,
       }
       data[[predictor]] <- parsed_dates
     } else if (inherits(training, "POSIXct")) {
-      timestamps <- trimws(values)
-      time_format <- "%Y-%m-%dT%H:%M:%SZ"
-      valid_format <- grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$", timestamps)
-      timestamps[!valid_format] <- NA_character_
-      parsed_times <- as.POSIXct(timestamps, format = time_format, tz = "UTC")
-      # A round trip catches times that R rolls over to the next day.
-      bad <- match(TRUE, is.na(parsed_times) | format(parsed_times, time_format, tz = "UTC") != timestamps)
+      parsed_times <- fit_timestamps(values)
+      bad <- match(TRUE, is.na(parsed_times))
       if (!is.na(bad)) {
         invalid(columns[[predictor]],
-                "use a valid UTC timestamp in YYYY-MM-DDTHH:MM:SSZ format, such as 2026-11-30T12:00:00Z.", bad)
+                paste("use a valid timestamp in YYYY-MM-DDTHH:MM:SSZ format or with a signed HH:MM offset.",
+                      "Fractional seconds are allowed, as in 2026-12-08T00:07:30.500-08:00."), bad)
       }
       attr(parsed_times, "tzone") <- attr(training, "tzone")
       data[[predictor]] <- parsed_times
