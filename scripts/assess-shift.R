@@ -5,6 +5,8 @@ source(file.path(script_dir, "..", "R", "angle-budget.R"))
 source(file.path(script_dir, "feature-csv.R"))
 source(file.path(script_dir, "weekly-report.R"))
 source(file.path(script_dir, "export-model.R"))
+source(file.path(script_dir, "fit-predictors.R"))
+source(file.path(script_dir, "fit-batch.R"))
 
 leading_gap <- function(values, k, dimension) {
   values[k] - values[k + 1L] > dimension * .Machine$double.eps * values[1L]
@@ -374,6 +376,8 @@ main <- function(args) {
       "",
       paste("Usage:", usage),
       paste("Compare:", comparison_usage),
+      paste("Check a saved fit:", command,
+            "--fit FIT.rds BATCH.csv [--baseline REGULAR.csv] [--limit VALUE] [--keys COL1,COL2]"),
       paste("Export a saved fit:", command,
             "--export-model FIT.rds PREPROCESS.csv PROMOTION.csv REGULAR.csv BUNDLE.tar.gz --keys COL1,COL2 --response-unit UNIT"),
       paste("Weekly report:", command,
@@ -401,6 +405,8 @@ main <- function(args) {
       "Use --rows FILE.csv or --rows FILE.md with --keys COL1,COL2 to save",
       "per-row variances with the listed key columns from both batches.",
       "Use --response-unit UNIT to label squared units (for example, packs).",
+      "--fit reads a saved lm or glm and raw predictors in the units used to fit it.",
+      "With --baseline, it flags rows above the highest regular variance unless --limit is set.",
       "--export-model saves three design CSVs and residual variance in one bundle.",
       "See the usage guide for the saved fit and preprocessing file.",
       "--weekly-report joins saved row variances to forecasts and actuals in packs.",
@@ -418,6 +424,9 @@ main <- function(args) {
       "Use --details for key=value diagnostics. See README.md for limits."
     ))
     return(invisible(NULL))
+  }
+  if (identical(args[1L], "--fit")) {
+    return(fit_batch_main(args[-1L]))
   }
   if (identical(args[1L], "--export-model")) {
     return(export_model_main(args[-1L]))
@@ -463,7 +472,7 @@ main <- function(args) {
   }
   cat(sprintf("Average prediction variance from training noise is %.12g on these holdout rows (squared response units).",
               result[["empirical_noise_risk"]]),
-      sprintf("The upper bound for that training-noise contribution on these rows is %.12g in squared response units.",
+      sprintf("The upper bound can be loose. It is %.12g squared response units on these rows.",
               result[["empirical_noise_risk_upper"]]),
       angle,
       "See README.md for how to interpret these results. Use --details for all fields.", sep = "\n")

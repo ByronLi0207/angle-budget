@@ -1,0 +1,131 @@
+# Assess mean-response uncertainty directly from a saved lm or glm fit.
+read_batch_fit <- function(path) {
+  fit <- tryCatch(readRDS(path), error = function(error) {
+    stop(encodeString(path), ": cannot read the fitted model. Use saveRDS(fit, file). ",
+         conditionMessage(error), call. = FALSE)
+  })
+  if (!inherits(fit, "lm") || inherits(fit, "mlm")) {
+    stop(encodeString(path), ": use a saved lm or glm fit with one response.", call. = FALSE)
+  }
+  if (is.null(fit$qr) || is.null(fit$terms) || fit$rank < 1L ||
+      fit$rank != length(fit$coefficients) || any(!is.finite(fit$coefficients))) {
+    stop(encodeString(path), ": use a full-rank fit with its QR decomposition saved.", call. = FALSE)
+  }
+  if (inherits(fit, "glm") && !isTRUE(fit$converged)) {
+    stop(encodeString(path), ": the glm did not converge. Check the fit before predicting.", call. = FALSE)
+  }
+  fit
+}
+
+score_fit_batch <- function(path, fit, keys) {
+  batch <- read_fit_batch(path, fit, keys)
+  prediction <- tryCatch(
+    stats::predict(fit, newdata = batch$data, type = "response", se.fit = TRUE),
+    error = function(error) {
+      stop(encodeString(path), ": cannot predict with the saved fit. ",
+           conditionMessage(error), call. = FALSE)
+    },
+    warning = function(warning) {
+      stop(encodeString(path), ": check the fit and prediction inputs. ",
+           conditionMessage(warning), call. = FALSE)
+    }
+  )
+  batch$se <- as.numeric(prediction$se.fit)
+  batch$variance <- batch$se^2
+  bad <- which(!is.finite(prediction$fit) | !is.finite(batch$variance) |
+                 (batch$se != 0 & batch$variance == 0))
+  if (length(batch$variance) != nrow(batch$data) || length(bad)) {
+    row <- if (length(bad)) paste0(" on data row ", bad[1L]) else ""
+    stop(encodeString(path), ": the predicted mean or variance is unavailable", row,
+         ". Check the input values, fitted formula and response units.", call. = FALSE)
+  }
+  batch
+}
+
+fit_batch_headline <- function(variance, regular, limit) {
+  if (is.null(regular)) {
+    headline <- sprintf("Batch mean prediction variance is %s.", report_number(mean(variance)))
+  } else {
+    regular_mean <- mean(regular)
+    ratio <- mean(variance) / regular_mean
+    headline <- if (regular_mean == 0) {
+      "Regular mean variance is zero, so the batch variance ratio is unavailable."
+    } else if (!is.finite(ratio)) {
+      "The batch variance ratio exceeds the supported numeric range."
+    } else {
+      sprintf("Promotion batch variance is %sx regular.", report_number(ratio))
+    }
+  }
+  if (is.null(limit) && is.null(regular)) return(headline)
+  source <- if (is.null(limit)) "regular maximum" else "specified limit"
+  if (is.null(limit)) limit <- max(regular)
+  # Identical rows in different batches can round differently in predict().
+  higher <- variance[variance > limit]
+  flagged <- higher[(higher - limit) / higher > 8 * .Machine$double.eps]
+  threshold <- report_number(limit)
+  if (any(report_number(flagged) == threshold)) {
+    threshold <- model_input_number(limit)
+  }
+  group <- if (is.null(regular)) "" else " promotion"
+  paste(headline, sprintf("Flag %d of %d%s rows above %s (%s).",
+                          length(flagged), length(variance), group, threshold, source))
+}
+
+fit_batch_main <- function(args) {
+  paths <- character()
+  options <- list()
+  while (length(args)) {
+    arg <- args[1L]
+    args <- args[-1L]
+    if (arg %in% c("--baseline", "--limit", "--keys")) {
+      if (!is.null(options[[arg]])) stop(arg, " may only be supplied once.", call. = FALSE)
+      if (!length(args) || !nzchar(args[1L]) || startsWith(args[1L], "--")) {
+        stop(arg, " needs a value.", call. = FALSE)
+      }
+      options[[arg]] <- args[1L]
+      args <- args[-1L]
+    } else if (startsWith(arg, "--")) {
+      stop("unknown saved fit option ", arg, ". Run with --help.", call. = FALSE)
+    } else {
+      paths <- c(paths, arg)
+    }
+  }
+  if (length(paths) != 2L || any(!nzchar(paths))) {
+    stop("--fit needs FIT.rds and BATCH.csv. Run with --help.", call. = FALSE)
+  }
+  limit <- options[["--limit"]]
+  if (!is.null(limit)) {
+    limit <- nonnegative_argument(limit, "--limit", "Use 0 or a representable limit.")
+  }
+  keys <- character()
+  fields <- c("Row", "Prediction variance", "predict() se.fit")
+  if (!is.null(options[["--keys"]])) {
+    keys <- trimws(strsplit(paste0(options[["--keys"]], ","), ",", fixed = TRUE)[[1L]])
+    if (!length(keys) || any(!nzchar(keys)) || anyDuplicated(tolower(keys)) ||
+        any(grepl("[\r\n]", keys))) {
+      stop("--keys needs distinct, nonempty column names separated by commas.", call. = FALSE)
+    }
+    if (any(tolower(keys) %in% tolower(fields))) {
+      stop("--keys cannot use a name reserved for the saved fit report.", call. = FALSE)
+    }
+  }
+  fit <- read_batch_fit(path.expand(paths[1L]))
+  batch <- score_fit_batch(path.expand(paths[2L]), fit, keys)
+  regular <- if (is.null(options[["--baseline"]])) NULL else
+    score_fit_batch(path.expand(options[["--baseline"]]), fit, character())
+
+  used_columns <- function(label, columns) {
+    mapping <- if (length(columns)) {
+      paste(names(columns), "<-", encodeString(unname(columns), quote = "'"), collapse = ", ")
+    } else "none (intercept-only fit)"
+    paste0(label, " columns used: ", mapping, ".")
+  }
+  rows <- data.frame(Row = seq_along(batch$variance), batch$keys, check.names = FALSE)
+  rows[[fields[2L]]] <- batch$variance
+  rows[[fields[3L]]] <- batch$se
+  mappings <- if (is.null(regular)) used_columns("Batch", batch$columns) else
+    c(used_columns("Promotion", batch$columns), used_columns("Regular", regular$columns))
+  writeLines(c(fit_batch_headline(batch$variance, regular$variance, limit),
+               paste(mappings, collapse = " "), "",
+               markdown_table_lines(rows, model_input_number)))
+}

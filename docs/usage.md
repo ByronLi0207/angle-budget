@@ -10,6 +10,23 @@ Follow the [installation steps](../README.md#install) and run the commands from 
 - Use UTF-8 CSVs with headers and one record per line. Match each row's field count to the header, including empty fields at the end. The reader ignores unnamed trailing columns whose values are all blank. Resolve missing feature values. A blank data line in a one-column CSV is a missing value.
 - Use decimal points and quote numbers with thousands commas, such as `"1,024.5"`.
 
+## Check a batch with a saved R fit
+
+Save a full-rank `lm` or `glm` with `saveRDS()`, then pass it and the original batch CSV to `--fit`. Use a fit you trust, supply the units used by its formula, and fit text categories as named columns. The reader uses exact headers first, then unambiguous aliases such as `Promotion` for `promo`. It reports the selected columns, skips extra fields, reads `TRUE`/`FALSE` and `pass`/`fail` as 1/0 for binary predictors, and reads `15%` as `0.15` for numeric predictors.
+
+With `--baseline`, the first line compares mean fitted-response variances and counts promotion rows above the largest regular row variance, or above your `--limit`. Values that differ only by floating-point roundoff count as ties. The table pairs each row's variance with its response-scale `predict(..., se.fit = TRUE)` standard error.
+
+```sh
+Rscript --vanilla -e 'd <- read.csv("examples/model-training.csv"); saveRDS(lm(sales_packs ~ lag_sales_packs + price_cad + endcap_days + store_traffic_k + planned_promo + category, data = d), "raw-fit.rds")'
+Rscript --vanilla scripts/assess-shift.R --fit raw-fit.rds examples/model-promotion.csv --baseline examples/model-regular.csv --keys store_id,sku
+```
+
+```text
+Promotion batch variance is 0.844691642882x regular. Flag 1 of 12 promotion rows above 198.622794711 (regular maximum).
+```
+
+The first table row is store `002`, SKU `OAT-1KG`, with variance `214.0327927502719` and standard error `14.62985962852248`.
+
 ## Export model matrices from a saved R fit
 
 Use a saved full-rank, unweighted `lm` with one numeric response and residual degrees of freedom. Save it with `saveRDS(fit, "demand-fit.rds")`. Keep the fitted model frame (the `lm` default) or set `x = TRUE` when fitting. Use the same formula and factor levels for both batches, with factors as named input columns. Built-in formula terms such as interactions and `poly()` reuse the information from the fit. Use a fit from a source you trust.
@@ -61,7 +78,7 @@ Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/lin
 
 ```text
 Average prediction variance from training noise is 0.762273920191 on these holdout rows (squared response units).
-The upper bound for that training-noise contribution on these rows is 2.38653424008 in squared response units.
+The upper bound can be loose. It is 2.38653424008 squared response units on these rows.
 The largest angle between leading directions in the retained training space is 47.1960163095 degrees.
 See README.md for how to interpret these results. Use --details for all fields.
 ```
@@ -331,6 +348,7 @@ Estimate prediction variance from training noise on holdout features.
 
 Usage: Rscript --vanilla scripts/assess-shift.R TRAIN.csv HOLDOUT.csv K [NOISE_VARIANCE] [--details]
 Compare: Rscript --vanilla scripts/assess-shift.R TRAIN.csv HOLDOUT.csv [NOISE_VARIANCE] --baseline FILE [--limit VALUE] [--details | --json]
+Check a saved fit: Rscript --vanilla scripts/assess-shift.R --fit FIT.rds BATCH.csv [--baseline REGULAR.csv] [--limit VALUE] [--keys COL1,COL2]
 Export a saved fit: Rscript --vanilla scripts/assess-shift.R --export-model FIT.rds PREPROCESS.csv PROMOTION.csv REGULAR.csv BUNDLE.tar.gz --keys COL1,COL2 --response-unit UNIT
 Weekly report: Rscript --vanilla scripts/assess-shift.R --weekly-report ROWS.csv OUTCOMES.csv REPORT [OPTIONS]
 Example: Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1
@@ -356,6 +374,8 @@ extra columns in the holdout and baseline. Omit K in comparison mode.
 Use --rows FILE.csv or --rows FILE.md with --keys COL1,COL2 to save
 per-row variances with the listed key columns from both batches.
 Use --response-unit UNIT to label squared units (for example, packs).
+--fit reads a saved lm or glm and raw predictors in the units used to fit it.
+With --baseline, it flags rows above the highest regular variance unless --limit is set.
 --export-model saves three design CSVs and residual variance in one bundle.
 See the usage guide for the saved fit and preprocessing file.
 --weekly-report joins saved row variances to forecasts and actuals in packs.

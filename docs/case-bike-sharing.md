@@ -56,7 +56,7 @@ Rscript --vanilla ../scripts/assess-shift.R bikes-training.csv bikes-adverse.csv
 
 ```text
 Average prediction variance from training noise is 0.0218385150011 on these holdout rows (squared response units).
-The upper bound for that training-noise contribution on these rows is 0.21858434745 in squared response units.
+The upper bound can be loose. It is 0.21858434745 squared response units on these rows.
 The largest angle between leading directions in the retained training space is 11.0056766248 degrees.
 See README.md for how to interpret these results. Use --details for all fields.
 ```

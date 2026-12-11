@@ -23,7 +23,7 @@ The `1` after the two CSV paths selects one leading direction (`K`). The optiona
 
 ```text
 Average prediction variance from training noise is 0.381136960095 on these holdout rows (squared response units).
-The upper bound for that training-noise contribution on these rows is 1.19326712004 in squared response units.
+The upper bound can be loose. It is 1.19326712004 squared response units on these rows.
 The largest angle between leading directions in the retained training space is 47.1960163095 degrees.
 See README.md for how to interpret these results. Use --details for all fields.
 ```
@@ -42,7 +42,7 @@ Run these from the cloned repository root.
 | [Build a weekly forecast report](docs/usage.md#build-a-weekly-forecast-report) | `Rscript scripts/assess-shift.R --weekly-report examples/weekly-rows.csv examples/weekly-outcomes.csv weekly.md` |
 | [Read the holdout fields](docs/usage.md#read-the-holdout-fields) | `Rscript scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1 --details` |
 
-The bundled row and weekly examples use different keys. For your own data, see [how to join a row report to forecasts and actuals and export a CSV for Excel](docs/usage.md#build-a-weekly-forecast-report), [run both steps with one set of files](docs/usage.md#run-the-weekly-handoff-from-start-to-finish), [split weekly errors by availability](docs/usage.md#split-weekly-errors-by-availability), or [export model matrices from a saved R fit](docs/usage.md#export-model-matrices-from-a-saved-r-fit).
+The bundled row and weekly examples use different keys. For your own data, see [how to join a row report to forecasts and actuals and export a CSV for Excel](docs/usage.md#build-a-weekly-forecast-report), [run both steps with one set of files](docs/usage.md#run-the-weekly-handoff-from-start-to-finish), [split weekly errors by availability](docs/usage.md#split-weekly-errors-by-availability), or [check a batch with a saved R fit](docs/usage.md#check-a-batch-with-a-saved-r-fit).
 
 See the [usage guide](docs/usage.md) for full commands and sample output.
 

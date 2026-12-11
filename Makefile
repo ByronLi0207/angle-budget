@@ -24,6 +24,7 @@ test:
 	$(NODE) tests/browser-parity.cjs
 	$(R) --vanilla tests/test-assess-shift.R
 	$(R) --vanilla tests/test-export-model.R
+	$(R) --vanilla tests/test-fit-batch.R
 
 reproduce:
 	mkdir -p "$(OUTPUT_DIR)"
