@@ -5,6 +5,7 @@ const { execFileSync } = require('node:child_process');
 const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { test } = require('node:test');
 const { pathToFileURL } = require('node:url');
 const { riskTerms, riskAt, crossingAngle, targetCrossing, doublingProfile, spectrumBudget } = require('../docs/risk.js');
 require('../docs/data.js');
@@ -145,6 +146,18 @@ assert.equal(new URL(bikeCaseLink[1], pathToFileURL(demoPath)).href,
   'https://github.com/ByronLi0207/angle-budget/blob/main/docs/case-bike-sharing.md');
 assert.match(demoHtml, /<details id="width-comparison" hidden>\s*<summary id="figure-title">/,
   'The model width comparison starts collapsed and has a summary');
+
+test('Article navigation omits the Validation link', () => {
+  const navigation = demoHtml.match(/<nav\b[^>]*>([\s\S]*?)<\/nav>/);
+  assert.ok(navigation, 'The page has article navigation');
+  assert.doesNotMatch(navigation[1], /href="#validation"/, 'The Validation paragraph is not a section');
+});
+
+test('Demo includes a local favicon', () => {
+  const icon = demoHtml.match(/<link rel="icon" href="(favicon\.svg)" type="image\/svg\+xml">/);
+  assert.ok(icon, 'The page declares a favicon relative to the demo');
+  assert.match(readFileSync(new URL(icon[1], pathToFileURL(demoPath)), 'utf8'), /<svg\b/);
+});
 
 const report = [
   `Static browser kernel vs base R: ${cases.length} fixtures passed.`,
