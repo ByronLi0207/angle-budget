@@ -14,9 +14,10 @@ weekly_dates <- function(values) {
   format(dates, "%Y-%m-%d")
 }
 
-read_weekly_csv <- function(path, numbers, labels = character()) {
+read_weekly_csv <- function(path, numbers, labels = character(), text_columns = character()) {
   values <- read_feature_csv(path, numbers, allow_extra = TRUE,
-                            row_keys = c(weekly_key_columns, labels), report_input = TRUE)
+                            row_keys = c(weekly_key_columns, labels), report_input = TRUE,
+                            text_columns = text_columns)
   keys <- attr(values, "row_keys")
   lines <- attr(values, "data_lines")
   invalid <- function(row, column, reason) {
@@ -42,9 +43,13 @@ read_weekly_csv <- function(path, numbers, labels = character()) {
   list(values = values, keys = keys, join_key = join_key, week = week, invalid = invalid)
 }
 
-weekly_review <- function(rows_path, outcomes_path) {
+populated_columns <- function(columns) {
+  columns[vapply(columns, function(values) any(nzchar(trimws(values))), FALSE)]
+}
+
+weekly_review <- function(rows_path, outcomes_path, keep) {
   rows <- read_weekly_csv(rows_path, weekly_variance_column, c("Comparison group", "Variance units"))
-  outcomes <- read_weekly_csv(outcomes_path, c("forecast_packs", "actual_packs"))
+  outcomes <- read_weekly_csv(outcomes_path, c("forecast_packs", "actual_packs"), text_columns = names(keep))
   groups <- c(holdout = "Promotion", baseline = "Regular")
   group <- unname(groups[tolower(trimws(rows$keys[["Comparison group"]]))])
   bad_group <- match(TRUE, is.na(group))
@@ -88,6 +93,12 @@ weekly_review <- function(rows_path, outcomes_path) {
                        check.names = FALSE)
   detail[["Training-noise variance"]] <- variance
   detail[["Variance units"]] <- "(packs)^2"
+  if (length(keep)) {
+    selected <- attr(outcomes$values, "text_columns")[linked, , drop = FALSE]
+    names(selected) <- unname(keep)
+    selected <- populated_columns(selected)
+    detail[names(selected)] <- selected
+  }
   list(detail = detail, week = rows$week)
 }
 
@@ -100,30 +111,39 @@ weekly_summary <- function(rows, week) {
     if (peak == 0) return(0)
     peak * sqrt(mean((absolute_error[index] / peak)^2))
   }
-  net_error_percent <- function(index) {
+  error_percentages <- function(index) {
     errors <- rows$error_packs[index]
     actuals <- rows$actual_packs[index]
     # Scale both totals by the same amount to avoid overflow in the sums.
     scale <- max(abs(errors), abs(actuals))
-    if (scale == 0) return(NA_real_)
-    percent <- 100 * (sum(errors / scale) / sum(actuals / scale))
-    if (is.finite(percent)) percent else NA_real_
+    if (scale == 0) return(c(NA_real_, NA_real_))
+    errors <- errors / scale
+    total_actual <- sum(actuals / scale)
+    net_error <- 100 * (sum(errors) / total_actual)
+    wape <- if (total_actual > 0) 100 * (sum(abs(errors)) / total_actual) else NA_real_
+    percentages <- c(net_error, wape)
+    percentages[!is.finite(percentages)] <- NA_real_
+    percentages
   }
   summary <- data.frame(week_start = week[first], Group = rows$Group[first],
                         Rows = lengths(week_groups), check.names = FALSE)
   variance <- rows[["Training-noise variance"]]
   summary[["Average training-noise variance"]] <- vapply(week_groups, function(i) mean(variance[i]), 0)
   summary$RMSE <- vapply(week_groups, rmse, 0)
-  summary[["Net error (%)"]] <- vapply(week_groups, net_error_percent, 0)
+  percentages <- vapply(week_groups, error_percentages, numeric(2L))
+  summary[["Net error (%)"]] <- percentages[1L, ]
+  summary[["WAPE (%)"]] <- percentages[2L, ]
   summary
 }
 
-weekly_rankings <- function(rows, top) {
+weekly_rankings <- function(rows, top, extra_columns) {
   keys <- rows[c("week_start", "Group", "store_id", "sku")]
   ranked <- function(scores, values, label) {
     index <- head(order(scores, decreasing = TRUE, method = "radix"), top)
     table <- keys[index, , drop = FALSE]
     table[[label]] <- values[index]
+    selected <- populated_columns(rows[index, extra_columns, drop = FALSE])
+    table[names(selected)] <- selected
     table
   }
   variance <- rows[["Training-noise variance"]]
@@ -172,6 +192,7 @@ weekly_markdown_lines <- function(tables, rows_path, outcomes_path, top) {
              "Errors are in packs. Variances are in (packs)^2.",
              "Signed error is forecast minus actual. The error list ranks rows by absolute error.",
              "Net error is 100 times the total signed error divided by total actuals for each week and group.",
+             "WAPE is 100 times the total absolute error divided by total actuals when total actuals are positive.",
              "With positive total actuals, positive net error means overforecasting. NA marks an undefined percentage.",
              sprintf("Each list shows up to %d rows.", top))
   for (section in names(tables)) {
@@ -217,18 +238,57 @@ write_weekly_report <- function(path, format, lines) {
   if (!written) cannot_write()
 }
 
+weekly_column_label <- function(columns) {
+  labels <- tolower(trimws(gsub("[_[:space:]]+", " ", columns)))
+  labels <- paste0(toupper(substr(labels, 1L, 1L)), substring(labels, 2L))
+  labels[labels == "Forecast run id"] <- "Forecast run ID"
+  labels
+}
+
+weekly_keep_columns <- function(value) {
+  columns <- trimws(strsplit(paste0(value, ","), ",", fixed = TRUE)[[1L]])
+  labels <- weekly_column_label(columns)
+  if (any(!nzchar(labels)) || anyDuplicated(labels)) {
+    stop("--keep-columns needs distinct, nonempty column names separated by commas.", call. = FALSE)
+  }
+  reserved <- c(weekly_key_columns, "Group", "forecast_packs", "actual_packs", "error_packs",
+                "Training-noise variance", "Variance units", "Signed error")
+  collision <- match(TRUE, labels %in% weekly_column_label(reserved))
+  if (!is.na(collision)) {
+    stop("--keep-columns name ", encodeString(columns[collision], quote = "'"),
+         " is reserved in the weekly report. Choose a different outcomes column.", call. = FALSE)
+  }
+  setNames(labels, columns)
+}
+
 weekly_report_main <- function(args) {
-  if (!(length(args) %in% c(3L, 5L)) || any(startsWith(args[1:3], "--")) ||
-      (length(args) == 5L && args[4L] != "--top")) {
-    stop("use --weekly-report ROWS.csv OUTCOMES.csv REPORT.md [--top N]. Run with --help.", call. = FALSE)
+  if (length(args) < 3L || any(startsWith(args[1:3], "--"))) {
+    stop("use --weekly-report ROWS.csv OUTCOMES.csv REPORT.md [--top N] [--keep-columns COL1,COL2]. Run with --help.",
+         call. = FALSE)
+  }
+  options <- list()
+  flags <- args[-(1:3)]
+  while (length(flags)) {
+    flag <- flags[1L]
+    if (!flag %in% c("--top", "--keep-columns")) {
+      stop("unknown weekly report option ", flag, ". Run with --help.", call. = FALSE)
+    }
+    if (!is.null(options[[flag]])) stop(flag, " may only be supplied once.", call. = FALSE)
+    if (length(flags) < 2L || startsWith(flags[2L], "--")) {
+      stop(flag, " requires a value. Run with --help.", call. = FALSE)
+    }
+    options[[flag]] <- flags[2L]
+    flags <- flags[-(1:2)]
   }
   top <- 10L
-  if (length(args) == 5L) {
-    top <- suppressWarnings(as.integer(args[5L]))
-    if (!grepl("^[0-9]+$", args[5L]) || is.na(top) || top < 1L) {
+  if (!is.null(options[["--top"]])) {
+    value <- options[["--top"]]
+    top <- suppressWarnings(as.integer(value))
+    if (!grepl("^[0-9]+$", value) || is.na(top) || top < 1L) {
       stop("--top must be a positive integer. Use a list size such as 10.", call. = FALSE)
     }
   }
+  keep <- if (is.null(options[["--keep-columns"]])) character() else weekly_keep_columns(options[["--keep-columns"]])
   path <- path.expand(args[3L])
   format <- tolower(tools::file_ext(path))
   if (!(format %in% c("csv", "md"))) {
@@ -237,10 +297,11 @@ weekly_report_main <- function(args) {
   if (normalizePath(path, mustWork = FALSE) %in% normalizePath(args[1:2], mustWork = FALSE)) {
     stop("weekly report would overwrite an input file. Choose a different output path.", call. = FALSE)
   }
-  review <- weekly_review(args[1L], args[2L])
+  review <- weekly_review(args[1L], args[2L], keep)
   summary <- weekly_summary(review$detail, review$week)
   lines <- if (format == "csv") report_csv_lines(review$detail) else {
-    tables <- c(list("Weekly summary" = summary), weekly_rankings(review$detail, top))
+    extra_columns <- intersect(unname(keep), names(review$detail))
+    tables <- c(list("Weekly summary" = summary), weekly_rankings(review$detail, top, extra_columns))
     weekly_markdown_lines(tables, args[1L], args[2L], top)
   }
   write_weekly_report(path, format, lines)

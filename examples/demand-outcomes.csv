@@ -1,0 +1,5 @@
+week_start,store_id,sku,forecast_packs,actual_packs,stockout_hours,forecast_run_id
+2026-10-12,S03,SKU-05,129,134,0,RUN-2026-10-09
+10/5/2026,S01,SKU-02,178,151,18,RUN-2026-10-02
+2026/10/12,S03,SKU-04,181,189,0,RUN-2026-10-09
+2026/10/05,S02,SKU-02,115,121,,RUN-2026-10-02

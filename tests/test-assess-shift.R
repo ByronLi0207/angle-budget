@@ -544,8 +544,9 @@ run_tests <- function() {
     if (!is.null(attr(result, "status"))) {
       stop("Weekly report failed: ", paste(result, collapse = "\n"))
     }
+    slash_path <- function(value) gsub("[/\\\\]+", "/", value)
     stopifnot(length(result) >= 2L, grepl("RMSE|weekly|week", result[1L], ignore.case = TRUE),
-              grepl(chartr("\\", "/", path), chartr("\\", "/", result[length(result)]), fixed = TRUE),
+              grepl(slash_path(path), slash_path(result[length(result)]), fixed = TRUE),
               file.exists(path))
   }
   read_weekly <- function(path) {
@@ -576,7 +577,7 @@ run_tests <- function() {
 
   weekly_dates <- rep(c("2026-10-05", "2026-10-12"), each = 2L)
   weekly_groups <- rep(c("Promotion", "Regular"), 2L)
-  summary_measures <- c("Rows", "Average training-noise variance", "RMSE", "Net error (%)")
+  summary_measures <- c("Rows", "Average training-noise variance", "RMSE", "Net error (%)", "WAPE (%)")
 
   check_weekly_output(weekly_report(output_md, flags = top_two), output_md)
   weekly_markdown <- readLines(output_md, encoding = "UTF-8")
@@ -599,6 +600,9 @@ run_tests <- function() {
             identical(summary_table[, 4L], c("5.6", "629.5", "0.4", "1250.5")),
             identical(summary_table[, 5L], c("25.5", "2.9", "21.2", "1.5")),
             identical(summary_table[, 6L], c("-9.1", "-2.7", "3", "9.1")))
+  # Absolute errors sum to 50, 5, 30.5 and 1.5. Total actuals are 110, 113, 1016.5 and 16.5.
+  expected_wape <- 100 * c(50 / 110, 5 / 113, 30.5 / 1016.5, 1.5 / 16.5)
+  stopifnot(all(abs(as.numeric(summary_table[, 7L]) - expected_wape) < 0.05))
   error_columns <- c("week_start", "Group", "store_id", "sku", "Signed error")
   variance_columns <- c("week_start", "Group", "store_id", "sku", "Training-noise variance")
   error_table <- markdown_table(error_columns, 2L)
@@ -611,17 +615,52 @@ run_tests <- function() {
                             c("008", "010"), c("B02", "F06"))))
   near_report_number(error_table[, 5L], c(30, -30))
   near_report_number(variance_table[, 5L], c(1250.5, 1250.5))
-  report_in_c_locale <- function(path) {
+  report_in_c_locale <- function(path, actuals = outcomes_path, flags = top_two) {
     saved_locale <- Sys.getenv("LC_ALL", unset = NA_character_)
     on.exit(if (is.na(saved_locale)) Sys.unsetenv("LC_ALL") else Sys.setenv(LC_ALL = saved_locale))
     Sys.setenv(LC_ALL = "C")
-    weekly_report(path, flags = top_two)
+    weekly_report(path, actuals = actuals, flags = flags)
   }
   dir.create("weekly reports")
   c_path <- file.path("weekly reports", "weekly C.csv")
   check_weekly_output(report_in_c_locale(c_path), c_path)
   stopifnot(identical(readBin(c_path, "raw", file.size(c_path)), output_bytes))
-  cat("PASS weekly Markdown rounds the summary and keeps signed rankings, and CSV is byte-identical under C locale\n")
+  cat("PASS weekly Markdown shows signed error and independent WAPE by group, and CSV is byte-identical under C locale\n")
+
+  handoff_actuals <- "outcomes with handoff fields.csv"
+  handoff_header <- ' Actual_PACKS , sku ," WEEK_START ", FORECAST_PACKS , store_ID ," STOCKOUT_HOURS ",Forecast_RUN_ID, supplier_note ,unused_detail'
+  handoff_values <- c('4,,check shelf label,', '21,"FR-12|freeze",,', '0.5,"0007",," "',
+                      ',BATCH-F,,', ',FR-13,,', '" ",BATCH-B,,', ',"FR,""14""",,')
+  write_export(c(handoff_header, "", paste(outcomes, handoff_values, sep = ",")), handoff_actuals)
+  keep_columns <- c("--keep-columns", " Forecast_run_ID , STOCKOUT_HOURS,supplier_note,unused_detail")
+  detail_csv <- "weekly handoff.csv"
+  check_weekly_output(weekly_report(detail_csv, actuals = handoff_actuals,
+                                    flags = c(keep_columns, top_two)), detail_csv)
+  handoff <- read_weekly(detail_csv)
+  stopifnot(identical(names(handoff), c(names(weekly), "Forecast run ID", "Stockout hours", "Supplier note")),
+            identical(handoff[names(weekly)], weekly),
+            identical(handoff[["Forecast run ID"]], c("0007", "BATCH-B", 'FR,"14"', "FR-12|freeze", "", "BATCH-F", "FR-13")),
+            identical(handoff[["Stockout hours"]], c("0.5", " ", "", "21", "4", "", "")),
+            identical(handoff[["Supplier note"]], c("", "", "", "", "check shelf label", "", "")))
+  c_detail <- file.path("weekly reports", "weekly handoff C.csv")
+  check_weekly_output(report_in_c_locale(c_detail, actuals = handoff_actuals,
+                                        flags = c(top_two, keep_columns)), c_detail)
+  stopifnot(identical(readBin(c_detail, "raw", file.size(c_detail)),
+                      readBin(detail_csv, "raw", file.size(detail_csv))))
+  cat("PASS weekly CSV carries selected fields by key, preserves text under C locale and omits all-empty columns\n")
+
+  handoff_md <- "weekly handoff.md"
+  check_weekly_output(weekly_report(handoff_md, actuals = handoff_actuals,
+                                    flags = c(top_two, keep_columns)), handoff_md)
+  handoff_markdown <- readLines(handoff_md, encoding = "UTF-8")
+  handoff_errors <- markdown_table(c(error_columns, "Forecast run ID", "Stockout hours"), 2L, handoff_markdown)
+  handoff_variances <- markdown_table(c(variance_columns, "Forecast run ID"), 2L, handoff_markdown)
+  stopifnot(identical(handoff_errors[, 6L], c("0007", "FR-12\\|freeze")),
+            identical(handoff_errors[, 7L], c("0.5", "21")),
+            identical(handoff_variances[, 6L], c("BATCH-B", "BATCH-F")),
+            identical(markdown_table(c("week_start", "Group", summary_measures), 4L, handoff_markdown),
+                      summary_table))
+  cat("PASS weekly Markdown ranks the same rows and omits fields empty within each ranked table\n")
 
   default_keys <- sprintf("2026-10-05,009,Default%02d", 1:12)
   writeLines(c(weekly_header, paste0(default_keys, ",holdout,", 12:1, ",(packs)^2")), "default rows.csv")
@@ -630,9 +669,21 @@ run_tests <- function() {
   default <- readLines("default.md", encoding = "UTF-8")
   stopifnot(identical(markdown_table(error_columns, 10L, default)[, 4L], sprintf("Default%02d", 12:3)),
             identical(markdown_table(variance_columns, 10L, default)[, 4L], sprintf("Default%02d", 1:10)),
-            identical(markdown_table(c("week_start", "Group", summary_measures), 1L, default)[1L, 6L], "NA"),
+            identical(markdown_table(c("week_start", "Group", summary_measures), 1L, default)[1L, 6:7],
+                      c("NA", "NA")),
             sum(grepl("^\\| 2026-10-05 \\|", default)) == 21L)
-  cat("PASS weekly report defaults to ten rows per ranking and leaves net error undefined for zero actuals\n")
+  cat("PASS weekly report defaults to ten rows per ranking and leaves both percentages undefined for zero actuals\n")
+
+  totals_keys <- c("2026-10-05,009,H01", "2026-10-05,009,H02", "2026-10-12,009,H01")
+  writeLines(c(weekly_header, paste0(totals_keys, ",holdout,1,(packs)^2")), "totals rows.csv")
+  writeLines(c(outcomes_header, paste0(totals_keys, c(",1.2e308,1.5e308", ",1.2e308,1e308", ",1,-2"))),
+             "totals actuals.csv")
+  check_weekly_output(weekly_report("totals.md", "totals rows.csv", "totals actuals.csv"), "totals.md")
+  totals <- markdown_table(c("week_start", "Group", summary_measures), 2L,
+                           readLines("totals.md", encoding = "UTF-8"))
+  # In 10^307 packs the first week's absolute errors sum to 3 + 2 against actuals of 15 + 10.
+  stopifnot(identical(totals[, 6L], c("-4", "-150")), identical(totals[, 7L], c("20", "NA")))
+  cat("PASS WAPE handles totals larger than a double and is undefined for negative total actuals\n")
 
   failure_csv <- "previous weekly.csv"
   failure_bytes <- charToRaw("Keep the previous report.\r\n")
@@ -689,6 +740,7 @@ run_tests <- function() {
   cat("PASS weekly report locates invalid calendar dates, missing columns and malformed data\n")
 
   stopifnot(any(grepl("--weekly-report", help, fixed = TRUE)))
+  stopifnot(any(grepl("--keep-columns", help, fixed = TRUE)))
   for (top in c("0", "1.5", "not-a-count")) {
     expect_weekly_failure(weekly_report(failure_csv, flags = c("--top", top)), c("--top", "positive integer"))
   }
@@ -703,6 +755,39 @@ run_tests <- function() {
   stopifnot(identical(readBin(row_path, "raw", file.size(row_path)), input_bytes),
             !file.exists("invalid weekly.txt"), !file.exists(missing_dir))
   cat("PASS weekly report documents usage, validates its options and protects input files\n")
+
+  write_export(c("", outcomes_header, input_outcome), bad_actuals)
+  expect_weekly_failure(weekly_report(failure_csv, simple_rows, bad_actuals,
+                                     c("--keep-columns", "stockout_hours")),
+                        c(bad_actuals, "line 2, column", "stockout_hours", "missing|required"))
+  for (flags in list("--keep-columns", c("--keep-columns", ""), c("--keep-columns", "stockout_hours,"),
+                     c("--keep-columns", "stockout_hours, STOCKOUT_HOURS"),
+                     c("--keep-columns", "week_start"), c("--keep-columns", "forecast_packs"),
+                     c("--keep-columns", "stockout_hours", "--keep-columns", "forecast_run_id"))) {
+    expect_weekly_failure(weekly_report(failure_csv, actuals = handoff_actuals, flags = flags),
+                          "--keep-columns")
+  }
+  writeLines(c(paste0(outcomes_header, ",Group"), paste0(input_outcome, ",Local")), bad_actuals)
+  expect_weekly_failure(weekly_report(failure_csv, simple_rows, bad_actuals, c("--keep-columns", "Group")),
+                        c("--keep-columns", "Group"))
+  cat("PASS weekly field selection rejects missing columns, duplicate options and reserved columns\n")
+
+  example_file <- function(name) file.path(original_dir, "examples", paste0("demand-", name, ".csv"))
+  example_rows <- "example rows.csv"
+  example_week <- "example weekly.md"
+  example_handoff <- run_cli(c(example_file("training"), example_file("promo"), "144", "--baseline",
+                              example_file("regular"), "--keys", "week_start,store_id,sku",
+                              "--response-unit", "packs", "--rows", example_rows))
+  stopifnot(is.null(attr(example_handoff, "status")), file.exists(example_rows))
+  check_weekly_output(weekly_report(example_week, example_rows, example_file("outcomes"),
+                                    c("--keep-columns", "stockout_hours,forecast_run_id")), example_week)
+  example_markdown <- readLines(example_week, encoding = "UTF-8")
+  example_summary <- markdown_table(c("week_start", "Group", summary_measures), 4L, example_markdown)
+  example_errors <- markdown_table(c(error_columns, "Stockout hours", "Forecast run ID"), 4L, example_markdown)
+  stopifnot(all(example_summary[, 3L] == "1"),
+            identical(unname(example_errors[1L, ]),
+                      c("2026-10-05", "Promotion", "S01", "SKU-02", "27", "18", "RUN-2026-10-02")))
+  cat("PASS bundled demand design files and actuals chain to a four-row weekly handoff\n")
 }
 
 run_tests()

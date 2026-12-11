@@ -3,7 +3,7 @@ nonzero_numeric_literal <- function(text) {
 }
 
 read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_keys = NULL,
-                             report_input = FALSE) {
+                             report_input = FALSE, text_columns = character()) {
   file_label <- encodeString(path)
   invalid <- function(line, column, reason) {
     stop(sprintf("%s: line %d, column %s: %s", file_label, line, column, reason),
@@ -76,14 +76,18 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_key
     invalid(header_line, column_label(extra),
             "unexpected feature. Remove metadata or include the numeric feature in both files.")
   }
-  if (length(row_keys)) {
-    key_positions <- match(tolower(row_keys), keys)
-    missing_key <- match(TRUE, is.na(key_positions))
-    if (!is.na(missing_key)) {
-      reason <- if (report_input) "missing row key or label. Add this column to the CSV export." else
-        "missing row key. Add this column to both batch files or revise --keys."
-      invalid(header_line, encodeString(row_keys[missing_key], quote = "'"), reason)
+  text_names <- c(row_keys, text_columns)
+  text_positions <- match(tolower(text_names), keys)
+  missing_text <- match(TRUE, is.na(text_positions))
+  if (!is.na(missing_text)) {
+    reason <- if (missing_text > length(row_keys)) {
+      "missing selected column. Add it to the CSV export or revise --keep-columns."
+    } else if (report_input) {
+      "missing row key or label. Add this column to the CSV export."
+    } else {
+      "missing row key. Add this column to both batch files or revise --keys."
     }
+    invalid(header_line, encodeString(text_names[missing_text], quote = "'"), reason)
   }
   columns <- sort(positions)
   output_order <- match(positions, columns)
@@ -95,9 +99,7 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_key
   }
   if (!length(data_lines)) invalid(header_line + 1L, 1L, "missing feature rows. Add data after the header.")
   result <- matrix(0, length(data_lines), length(expected), dimnames = list(NULL, expected))
-  if (length(row_keys)) {
-    key_values <- matrix("", length(data_lines), length(row_keys), dimnames = list(NULL, row_keys))
-  }
+  text_values <- matrix("", length(data_lines), length(text_names), dimnames = list(NULL, text_names))
   integer <- "(?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[0-9]+)"
   number <- paste0(
     "\\A[+-]?(?:", integer, "(?:\\.[0-9]*)?|\\.[0-9]+)",
@@ -123,14 +125,14 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_key
   batch_size <- max(1L, min(4096L, 65536L %/% length(header)))
   for (start in seq.int(1L, length(data_lines), by = batch_size)) {
     rows <- start:min(start + batch_size - 1L, length(data_lines))
-    plain <- if (!length(row_keys)) parse_plain(lines[data_lines[rows]])
+    plain <- if (!length(text_names)) parse_plain(lines[data_lines[rows]])
     if (!is.null(plain)) {
       result[rows, ] <- plain[, output_order, drop = FALSE]
       next
     }
     for (row in rows) {
       line <- data_lines[row]
-      fields <- parse_record(line, keep_spaces = length(row_keys) > 0L)
+      fields <- parse_record(line, keep_spaces = length(text_names) > 0L)
       width <- length(fields)
       if (width < length(header)) {
         invalid(line, column_label(width + 1L),
@@ -142,14 +144,13 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_key
         invalid(line, length(header) + 1L, "unexpected field. Match the header width and quote numbers containing commas.")
       }
       if (length(row_keys)) {
-        values <- fields[key_positions]
-        blank_key <- match("", trimws(values))
+        blank_key <- match("", trimws(fields[text_positions[seq_along(row_keys)]]))
         if (!is.na(blank_key)) {
-          invalid(line, column_label(key_positions[blank_key]),
+          invalid(line, column_label(text_positions[blank_key]),
                   "empty row key. Fill in the original key or remove the incomplete row.")
         }
-        key_values[row, ] <- values
       }
+      if (length(text_names)) text_values[row, ] <- fields[text_positions]
       fields <- trimws(fields[columns])
       bad_number <- match(FALSE, grepl(number, fields, perl = TRUE))
       if (!is.na(bad_number)) {
@@ -179,7 +180,12 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_key
       result[row, ] <- values[output_order]
     }
   }
-  if (length(row_keys)) attr(result, "row_keys") <- as.data.frame(key_values, optional = TRUE)
+  if (length(row_keys)) {
+    attr(result, "row_keys") <- as.data.frame(text_values[, row_keys, drop = FALSE], optional = TRUE)
+  }
+  if (length(text_columns)) {
+    attr(result, "text_columns") <- as.data.frame(text_values[, text_columns, drop = FALSE], optional = TRUE)
+  }
   if (report_input) attr(result, "data_lines") <- data_lines
   result
 }
