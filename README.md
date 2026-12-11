@@ -36,7 +36,7 @@ Run these from the cloned repository root.
 | --- | --- |
 | [Compare batches](docs/usage.md#compare-a-holdout-with-a-normal-batch) | `Rscript scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv --baseline examples/line-baseline.csv` |
 | [Compare bike-share weather batches](docs/case-bike-sharing.md#run-the-comparison) | `Rscript scripts/assess-shift.R examples/bikes-training.csv examples/bikes-adverse.csv --baseline examples/bikes-clear.csv` |
-| [Save a row report](docs/usage.md#save-a-row-report) | `Rscript scripts/assess-shift.R --rows --help` |
+| [Save a row report](docs/usage.md#save-a-row-report) | `Rscript --vanilla scripts/assess-shift.R examples/demand-training.csv examples/demand-promo.csv 144 --baseline examples/demand-regular.csv --keys week_start,store_id,sku --response-unit packs --rows row-review.csv` |
 | [Build a weekly forecast report](docs/usage.md#build-a-weekly-forecast-report) | `Rscript scripts/assess-shift.R --weekly-report examples/weekly-rows.csv examples/weekly-outcomes.csv weekly.md` |
 | [Read the holdout fields](docs/usage.md#read-the-holdout-fields) | `Rscript scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1 --details` |
 
