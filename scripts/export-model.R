@@ -210,7 +210,9 @@ export_model_main <- function(args) {
   settings <- if (nrow(preprocessing)) {
     c("Each listed numeric input uses (value minus center) divided by scale.",
       "The table shows up to 12 significant digits. Use the original preprocessing CSV to repeat the scaling.", "",
-      markdown_table_lines(preprocessing))
+      markdown_table_lines(preprocessing, function(values) {
+        sub("^-0$", "0", report_number(values))
+      }))
   } else "The preprocessing file lists no external centering or scaling."
   notes <- c("# Model export", "", escape_markdown_cell(variance), counts, "",
              sprintf("Saved fit is %s. Exported with R %s.", escape_markdown_cell(basename(paths[1L])), getRversion()),

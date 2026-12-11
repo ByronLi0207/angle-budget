@@ -96,6 +96,18 @@ test_model_export <- function() {
   close_to(as.numeric(scale), params$scale[params$unit == "packs"])
   cat("PASS model export displays preprocessing settings with up to 12 significant digits\n")
 
+  writeLines(c("column,center,scale,unit", "lag_sales_packs,-0,1,packs", "price_cad,-0.125,1,CAD"),
+             "signed centers.csv")
+  output <- export(preprocess = "signed centers.csv", archive = "signed centers.tar.gz")
+  if (!is.null(attr(output, "status"))) stop(paste(output, collapse = "\n"))
+  utils::untar("signed centers.tar.gz", exdir = "signed centers", tar = "internal")
+  summary <- readLines("signed centers/fit-summary.md", encoding = "UTF-8")
+  stopifnot("Fit summary writes a negative-zero center as plain zero" =
+              any(endsWith(summary, "| packs | 0 | 1 |")),
+            "Fit summary preserves a negative nonzero center" =
+              any(endsWith(summary, "| CAD | -0.125 | 1 |")))
+  cat("PASS model export displays negative-zero preprocessing centers as plain zero\n")
+
   original <- tools::md5sum("design bundle.tar.gz")
   fails <- function(result, pattern) {
     stopifnot(identical(attr(result, "status"), 1L), any(grepl(pattern, result)),
