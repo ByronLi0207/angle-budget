@@ -863,6 +863,75 @@ run_tests <- function() {
                c(input_outcome, "2026-10-05,001,a01,13,9"), 4L, "week_start|key", "unmatched|no matching|no match")
   cat("PASS weekly report rejects duplicates and unmatched keys on either side without replacing output\n")
 
+  subset_rows <- "all planned rows.csv"
+  subset_outcomes <- "finalized counts.csv"
+  subset_output <- "finalized review.csv"
+  subset_flag <- "--outcomes-subset"
+  writeLines(c(weekly_header, input_row, "2026-10-05,001,A02,holdout,8,(packs)^2",
+               "2026-10-05,002,A01,baseline,5,(packs)^2"), subset_rows)
+  writeLines(c(outcomes_header, "10/5/2026,002,A01,9,10", input_outcome), subset_outcomes)
+  expect_weekly_failure(weekly_report(failure_csv, subset_rows, subset_outcomes),
+                        c("no matching key", "A02"))
+  subset_run <- weekly_report(subset_output, subset_rows, subset_outcomes, subset_flag)
+  check_weekly_output(subset_run, subset_output)
+  subset_result <- read_utf8_csv(subset_output)
+  stopifnot(any(grepl("Matched 2 of 3 row report keys. Excluded 1 without outcomes.", subset_run, fixed = TRUE)),
+            identical(subset_result$store_id, c("001", "002")),
+            identical(subset_result$error_packs, c("3", "-1")),
+            identical(subset_result[["Training-noise variance"]], c("4", "5")))
+  cat("PASS weekly report with finalized outcomes keeps matched rows in variance report order\n")
+
+  subset_edge_rows <- "subset UTF-8 rows.csv"
+  subset_edge_outcomes <- "subset UTF-8 outcomes.csv"
+  subset_edge_header <- paste0(outcomes_header, ",Week Start,Store ID,Actual Packs,Count status")
+  subset_edge_outcome <- sprintf('07/12/2026,007,"%s","1,034.5","1,004.5",2025-12-07,999,7,Closed',
+                                 accented_sku)
+  write_export(c(weekly_header, "2026-12-07,009,PENDING,baseline,900,(packs)^2",
+                 sprintf("2026/12/07,007,%s,holdout,2.75,(packs)^2", accented_sku)), subset_edge_rows)
+  write_export(c(subset_edge_header, subset_edge_outcome), subset_edge_outcomes)
+  subset_edge_flags <- c(subset_flag, "--outcomes-day-first", "--group-by", "Count status")
+  subset_coverage <- "Matched 1 of 2 row report keys. Excluded 1 without outcomes."
+  subset_edge_run <- report_in_c_locale(subset_output, subset_edge_outcomes, subset_edge_flags, subset_edge_rows)
+  check_weekly_output(subset_edge_run, subset_output)
+  subset_exact <- with_c_ctype(read_utf8_csv(subset_output))
+  stopifnot(subset_coverage %in% subset_edge_run, identical(subset_exact$week_start, "2026/12/07"),
+            identical(subset_exact$store_id, "007"), identical(subset_exact$sku, accented_sku),
+            identical(subset_exact$Group, "Holdout"), identical(subset_exact$actual_packs, "1004.5"),
+            identical(subset_exact$error_packs, "30"), identical(subset_exact[["Count status"]], "Closed"),
+            identical(subset_exact[["Training-noise variance"]], "2.75"))
+  subset_md <- "finalized review.md"
+  check_weekly_output(weekly_report(subset_md, subset_edge_rows, subset_edge_outcomes, subset_edge_flags), subset_md)
+  subset_markdown <- readLines(subset_md, encoding = "UTF-8")
+  stopifnot(subset_coverage %in% subset_markdown, !any(grepl("PENDING", subset_markdown, fixed = TRUE)))
+  subset_summary_path <- "finalized summary.csv"
+  subset_summary_run <- weekly_report(subset_summary_path, subset_edge_rows, subset_edge_outcomes,
+                                      c(subset_edge_flags, "--summary"))
+  check_weekly_output(subset_summary_run, subset_summary_path)
+  subset_summary <- read_utf8_csv(subset_summary_path)
+  stopifnot(subset_coverage %in% subset_summary_run, identical(subset_summary$Week, "2026-12-07"),
+            identical(subset_summary$Rows, "1"), identical(subset_summary$Batch, "Holdout"),
+            identical(subset_summary[["Count status"]], "Closed"))
+  close_to(as.numeric(subset_summary[["RMSE (packs)"]]), 30)
+  close_to(as.numeric(subset_summary[["WAPE (%)"]]), 100 * 30 / 1004.5)
+  cat("PASS one-row weekly subset preserves UTF-8 keys and exact headers and reports coverage in both summaries\n")
+
+  writeLines(c(outcomes_header, input_outcome, "2026-10-05,001,OLD-SKU,15,13"), subset_outcomes)
+  expect_weekly_failure(weekly_report(failure_csv, subset_rows, subset_outcomes, subset_flag),
+                        c(subset_outcomes, "line 3, column", "no matching key", "OLD-SKU"))
+  write_export(c(subset_edge_header, sub('"1,004.5"', '""', subset_edge_outcome, fixed = TRUE)),
+               subset_edge_outcomes)
+  expect_weekly_failure(weekly_report(failure_csv, subset_edge_rows, subset_edge_outcomes, subset_edge_flags),
+                        c(subset_edge_outcomes, "line 2, column 5", "actual_packs", "missing value"))
+  write_export(c(subset_edge_header, sub('"1,004.5"', '"1.004,5"', subset_edge_outcome, fixed = TRUE)),
+               subset_edge_outcomes)
+  expect_weekly_failure(weekly_report(failure_csv, subset_edge_rows, subset_edge_outcomes, subset_edge_flags),
+                        c(subset_edge_outcomes, "line 2, column 5", "actual_packs", "expected a decimal number"))
+  write_export(c(subset_edge_header, subset_edge_outcome,
+                 sub("07/12/2026", "2026-12-07", subset_edge_outcome, fixed = TRUE)), subset_edge_outcomes)
+  expect_weekly_failure(weekly_report(failure_csv, subset_edge_rows, subset_edge_outcomes, subset_edge_flags),
+                        c(subset_edge_outcomes, "line 3, column", "duplicate key first seen on line 2"))
+  cat("PASS weekly subset rejects stale keys, empty or malformed actuals and duplicates without replacing output\n")
+
   day_first_hint <- "convert day-first dates to YYYY-MM-DD"
   data_failure(bad_rows, weekly_header, sub("2026-10-05", "30/11/2026", input_row),
                3L, "week_start", paste0("30/11/2026.*", day_first_hint))

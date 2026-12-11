@@ -23,10 +23,13 @@ test_fit_values <- function() {
                log_volume = lm(sales ~ log(volume), training))
   for (model in names(fits)) saveRDS(fits[[model]], paste0(model, ".rds"))
 
-  run <- function(model, filename, lines, ...) {
-    writeLines(lines, filename)
+  run_file <- function(model, filename, ...) {
     args <- c("--vanilla", script, "--fit", paste0(model, ".rds"), filename, "--keys", "order", ...)
     suppressWarnings(system2(rscript, shQuote(args), stdout = TRUE, stderr = TRUE))
+  }
+  run <- function(model, filename, lines, ...) {
+    writeLines(lines, filename)
+    run_file(model, filename, ...)
   }
   expect_error <- function(output, fragments) {
     contains <- function(fragment) any(grepl(fragment, output, fixed = TRUE))
@@ -40,8 +43,13 @@ test_fit_values <- function() {
     row <- grep("^\\| 1 \\|", output, value = TRUE)
     stopifnot(length(row) == 1L)
     fields <- trimws(strsplit(row, "|", fixed = TRUE)[[1L]])
-    stopifnot(identical(fields[3L], key),
+    stopifnot(identical(charToRaw(fields[3L]), charToRaw(enc2utf8(key))),
               isTRUE(all.equal(as.numeric(fields[4L]), unname(variance))))
+  }
+  read_utf8_report <- function(path) {
+    lines <- readLines(path, encoding = "UTF-8")
+    lines[1L] <- sub("^\ufeff", "", lines[1L])
+    read.csv(text = lines, check.names = FALSE, colClasses = c(order = "character"), encoding = "UTF-8")
   }
 
   cases <- list(
@@ -92,6 +100,60 @@ test_fit_values <- function() {
       one_row(output, "0005", 0.03 * 1.234^2)
       stopifnot(grepl("0.380689x regular", output[1L], fixed = TRUE))
     },
+    "saved fit reads semicolon exports with decimal commas in both batches" = function() {
+      writeLines(c("Volume;Order", "2,00;0004"), "semicolon-baseline.csv")
+      output <- run("volume", "semicolon-batch.csv",
+                    c("Volume;Order;Notes", '1,234;0005;"Replicate; confirmed"'),
+                    "--semicolon", "--decimal-comma", "--baseline", "semicolon-baseline.csv",
+                    "--rows", "semicolon-review.csv")
+      one_row(output, "0005", 0.03 * 1.234^2)
+      stopifnot(grepl("0.380689x regular", output[1L], fixed = TRUE),
+                identical(read.csv("semicolon-review.csv", colClasses = c(order = "character"))$order, "0005"))
+    },
+    "semicolon exports preserve a quoted UTF-8 key and favor the exact predictor header" = function() {
+      original <- Sys.getenv("LC_ALL", unset = NA_character_)
+      on.exit(if (is.na(original)) Sys.unsetenv("LC_ALL") else Sys.setenv(LC_ALL = original))
+      Sys.setenv(LC_ALL = "C")
+      key <- 'Caf\u00e9; "north"'
+      batch <- paste0("\ufeffVolume;volume;VOLUME;Order;Note\r\n",
+                      '999;12.5;888;"Caf\u00e9; ""north""";"Probe; calibrated', '\r\ntwice"')
+      writeBin(charToRaw(enc2utf8(batch)), "semicolon-windows.csv")
+      output <- run_file("volume", "semicolon-windows.csv", "--semicolon",
+                         "--rows", "semicolon-windows-report.csv")
+      one_row(output, key, 0.03 * 12.5^2)
+      report <- read_utf8_report("semicolon-windows-report.csv")
+      stopifnot(identical(report$order, key),
+                isTRUE(all.equal(report[["Prediction variance"]], 0.03 * 12.5^2)))
+    },
+    "semicolon exports reject invalid values and records before replacing a report" = function() {
+      previous <- charToRaw("previous report\r\n")
+      writeBin(previous, "semicolon-previous.csv")
+      reject <- function(lines, expected) {
+        output <- run("volume", "bad-semicolon.csv", lines, "--semicolon",
+                      "--decimal-comma", "--rows", "semicolon-previous.csv")
+        expect_error(output, expected)
+        stopifnot(identical(readBin("semicolon-previous.csv", "raw", n = 100L), previous))
+      }
+      reject(c("Volume;volume;Order", "42,0;;0006"),
+             c("line 2, column 2 ('volume')", "missing value"))
+      reject(c("Volume;Order", "1.234,56;0006"),
+             c("line 2, column 1 ('Volume')", "no grouping"))
+      reject(c("Volume;VOLUME;Order", "1,5;2,5;0006"),
+             c("line 1, column 1 ('Volume')", "ambiguous headers for 'volume'", "'VOLUME'"))
+      reject(c("Volume;Order;Note", '1,5;"0006"x;closed'),
+             c("line 2, column 2", "invalid CSV quoting"))
+      reject(c("Volume;Order;Note", "1,5;0006"),
+             c("line 2, column 3 ('Note')", "expected 3 fields but found 2", "Use semicolons"))
+      reject(c("Volume;Order;Note", "1,5;0006;north;annex"),
+             c("line 2, column 4", "unexpected field", "quote fields containing semicolons"))
+
+      invalid_utf8 <- c(charToRaw("Volume;Order;Note\n1,5;Caf"), as.raw(0xe9), charToRaw(";closed\n"))
+      writeBin(invalid_utf8, "bad-semicolon-encoding.csv")
+      output <- run_file("volume", "bad-semicolon-encoding.csv", "--semicolon",
+                         "--decimal-comma", "--rows", "semicolon-previous.csv")
+      expect_error(output, c("line 2, column 2", "invalid UTF-8"))
+      stopifnot(identical(readBin("semicolon-previous.csv", "raw", n = 100L), previous))
+    },
     "decimal comma preserves a single UTF-8 row and favors the exact predictor header" = function() {
       key <- "Caf\u00e9-0009"
       writeBin(charToRaw(enc2utf8(paste0('\ufeffVolume,volume,Order\r\n"999,0","1,234",', key, "\r\n"))),
@@ -100,8 +162,7 @@ test_fit_values <- function() {
                 "--decimal-comma", "--include-mean", "--rows", "decimal-report.csv")
       output <- suppressWarnings(system2(rscript, shQuote(args), stdout = TRUE, stderr = TRUE))
       one_row(output, key, 0.03 * 1.234^2)
-      report <- read.csv("decimal-report.csv", check.names = FALSE, fileEncoding = "UTF-8-BOM",
-                         colClasses = c(order = "character"))
+      report <- read_utf8_report("decimal-report.csv")
       stopifnot(identical(report$order, key),
                 isTRUE(all.equal(report[["Predicted mean"]], 1.234 * coef(fits$volume)[[1L]])))
       output <- run("volume", "conflicting-aliases.csv", c("Volume,VOLUME,Order", '"1,234","2,34",0009'),

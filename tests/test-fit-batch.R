@@ -235,6 +235,71 @@ test_fit_batch <- function() {
       cells <- trimws(vapply(strsplit(table[-c(1L, 2L)], "|", fixed = TRUE), tail, "", n = 1L))
       close_to(as.numeric(cells), c(35, 20))
     },
+    "saved fit can include the same per-row threshold decisions as the headline" = function() {
+      training <- data.frame(traffic_mbps = c(10, 20, 30, 40), latency_ms = c(19, 20, 25, 34))
+      saveRDS(lm(latency_ms ~ traffic_mbps, training), "latency-fit.rds")
+      writeLines(c("Cell ID,Traffic Mbps", "0071,30", "0071,40", "0094,50"), "cells.csv")
+      writeLines(c("Traffic Mbps", "20", "30"), "reference-cells.csv")
+      output <- run("latency-fit.rds", "cells.csv", "--baseline", "reference-cells.csv",
+                    "--keys", "Cell ID", "--include-mean", "--include-flags", "--rows", "latency-review.csv")
+      require_success(output)
+      review <- read.csv("latency-review.csv", check.names = FALSE, fileEncoding = "UTF-8-BOM",
+                         colClasses = c("Cell ID" = "character"))
+      expected <- c("No", "Yes", "Yes")
+      stopifnot(identical(review[["Cell ID"]], c("0071", "0071", "0094")),
+                identical(review[["Above variance limit"]], expected),
+                grepl("Flag 2 of 3 promotion rows above 2.4 (regular maximum)", output[1L], fixed = TRUE))
+      close_to(review[["Predicted mean"]], c(27, 32, 37))
+      table <- grep("^\\| [0-9]", output, value = TRUE)
+      cells <- trimws(vapply(strsplit(table, "|", fixed = TRUE), tail, "", n = 1L))
+      stopifnot(identical(cells, expected))
+    },
+    "saved fit flags a single BOM and CRLF row at an explicit zero limit using the exact predictor" = function() {
+      training <- data.frame(traffic_mbps = c(10, 20, 30, 40), latency_ms = c(19, 20, 25, 34))
+      saveRDS(lm(latency_ms ~ traffic_mbps - 1, training), "zero-limit-fit.rds")
+      id <- "0071-\u00e9"
+      writeBin(charToRaw(enc2utf8(paste0("\ufeffCell ID;Traffic Mbps;traffic_mbps\r\n", id, ";50,0;0,0"))),
+               "zero-limit.csv")
+      output <- run("zero-limit-fit.rds", "zero-limit.csv", "--keys", "Cell ID", "--semicolon",
+                    "--decimal-comma", "--limit", "0", "--include-flags", "--rows", "zero-limit-review.csv")
+      require_success(output)
+      review <- read.csv("zero-limit-review.csv", check.names = FALSE, fileEncoding = "UTF-8-BOM",
+                         encoding = "UTF-8")
+      stopifnot(identical(review[["Cell ID"]], id),
+                identical(review[["Above variance limit"]], "No"),
+                review[["Prediction variance"]] == 0,
+                grepl("Flag 0 of 1 rows above 0 (specified limit)", output[1L], fixed = TRUE))
+    },
+    "saved fit uses an explicit flag limit in place of the baseline maximum" = function() {
+      writeLines(c(csv_header, csv_row), "override-batch.csv")
+      writeLines(c(csv_header, csv_row), "override-baseline.csv")
+      options <- c("--baseline", "override-baseline.csv", "--include-flags")
+      reference <- run("csv-fit.rds", "override-batch.csv", options)
+      explicit <- run("csv-fit.rds", "override-batch.csv", options, "--limit", "0")
+      require_success(reference)
+      require_success(explicit)
+      stopifnot(grepl("Flag 0 of 1 promotion rows", reference[1L], fixed = TRUE),
+                any(endsWith(reference, "| No |")),
+                grepl("Flag 1 of 1 promotion rows above 0 (specified limit)", explicit[1L], fixed = TRUE),
+                any(endsWith(explicit, "| Yes |")))
+    },
+    "saved fit flags reject missing thresholds and reserved keys without overwriting a report" = function() {
+      writeLines(c(paste0(csv_header, ",Above variance limit"), paste0(csv_row, ",legacy")),
+                 "flag-key.csv")
+      report <- "flag-key-review.csv"
+      output <- run("csv-fit.rds", "flag-key.csv", "--keys", "Above variance limit", "--rows", report)
+      require_success(output)
+      csv <- read.csv(report, check.names = FALSE, fileEncoding = "UTF-8-BOM")
+      stopifnot(identical(csv[["Above variance limit"]], "legacy"))
+      previous <- readBin(report, "raw", n = file.size(report))
+      flags <- c("--include-flags", "--rows", report)
+      require_error(run("csv-fit.rds", "flag-key.csv", flags), "--include-flags needs --baseline or --limit")
+      require_error(run("csv-fit.rds", "flag-key.csv", flags, "--limit", "1e-999"), "too small to represent")
+      require_error(run("csv-fit.rds", "flag-key.csv", flags, "--limit", "1,5"), "finite nonnegative number")
+      require_error(run("csv-fit.rds", "flag-key.csv", flags, "--limit", "0", "--keys", "above variance LIMIT"),
+                    "reserved for the saved fit report")
+      stopifnot(identical(readBin(report, "raw", n = length(previous) + 1L), previous))
+    },
     "saved fit includes a mean for one BOM and CRLF row with a UTF-8 key and an exact predictor" = function() {
       original <- Sys.getenv("LC_ALL", unset = NA_character_)
       on.exit(if (is.na(original)) Sys.unsetenv("LC_ALL") else Sys.setenv(LC_ALL = original))

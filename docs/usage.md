@@ -38,6 +38,18 @@ Rscript --vanilla scripts/assess-shift.R --fit "$work/boarding-fit.rds" "$work/s
 
 Route `007` has a predicted mean of about 35 boardings.
 
+Add `--include-flags` with `--baseline` or `--limit` to show `Above variance limit` in the table and CSV. The Yes/No values use the same threshold and tie rule as the headline count.
+
+```sh
+work=$(mktemp -d)
+Rscript --vanilla -e 'd <- data.frame(traffic_mbps = c(10, 20, 30, 40), latency_ms = c(19, 20, 25, 34)); saveRDS(lm(latency_ms ~ traffic_mbps, d), commandArgs(TRUE)[1L])' "$work/latency-fit.rds"
+printf '%s\n' 'Cell ID,Traffic Mbps' '0071,30' '0094,50' > "$work/current.csv"
+printf '%s\n' 'Traffic Mbps' '20' '30' > "$work/reference.csv"
+Rscript --vanilla scripts/assess-shift.R --fit "$work/latency-fit.rds" "$work/current.csv" --baseline "$work/reference.csv" --keys 'Cell ID' --include-flags --rows "$work/latency-review.csv"
+```
+
+At the reference maximum of `2.4` square milliseconds, cell `0071` is marked `No` and cell `0094` is marked `Yes`.
+
 For comma-delimited measurement exports with decimal commas, add `--decimal-comma` for both saved-fit batches. Quote values that contain commas, as in `"1,234"` for `1.234`, include digits after the decimal comma, and export without thousands separators.
 
 ```sh
@@ -48,6 +60,17 @@ Rscript --vanilla scripts/assess-shift.R --fit "$work/inspection-fit.rds" "$work
 ```
 
 The batch mean prediction variance is `1.1411024` square millimeters for lot `0008`.
+
+For semicolon-delimited exports, add `--semicolon` for both saved-fit batch files. Combine it with `--decimal-comma` for comma decimals and quote text fields that contain semicolons. The output from `--rows` uses commas.
+
+```sh
+work=$(mktemp -d)
+Rscript --vanilla -e 'd <- data.frame(probe_signal = 1:4, reference_ntu = c(4, 4, 6, 10)); saveRDS(lm(reference_ntu ~ probe_signal, d), commandArgs(TRUE)[1L])' "$work/turbidity.rds"
+printf '%s\n' 'Sample ID;Probe Signal;Note' '0042;4,25;"Dilution checked; replicate passed"' > "$work/turbidity.csv"
+Rscript --vanilla scripts/assess-shift.R --fit "$work/turbidity.rds" "$work/turbidity.csv" --keys 'Sample ID' --semicolon --decimal-comma --include-mean
+```
+
+Sample `0042` has a predicted mean of `9.5` NTU and a mean-response variance of `1.725` square NTU.
 
 For a named `POSIXct` predictor, keep the fit's model frame and use whole-second UTC timestamps such as `2026-11-30T12:00:00Z`.
 Add `--rows FILE.csv` to save the displayed batch rows with their keys, variances, and standard errors. Import identifier and timestamp columns as Text to preserve their spelling.
@@ -301,6 +324,17 @@ Rscript --vanilla scripts/assess-shift.R --weekly-report examples/weekly-rows.cs
 ```
 
 The report matches 72 rows. The highest RMSE is 47.6 packs (Baseline, 2026-11-30), rounded to one decimal place.
+
+When a finalized-count export contains only part of the row report, add `--outcomes-subset` to report those keys and show coverage in the terminal and Markdown. Every outcome must still match a unique row report key and provide both counts.
+
+```sh
+work=$(mktemp -d)
+Rscript --vanilla scripts/assess-shift.R examples/demand-training.csv examples/demand-promo.csv 144 --baseline examples/demand-regular.csv --keys week_start,store_id,sku --response-unit packs --rows "$work/rows.csv"
+head -n 2 examples/demand-outcomes.csv > "$work/finalized-counts.csv"
+Rscript --vanilla scripts/assess-shift.R --weekly-report "$work/rows.csv" "$work/finalized-counts.csv" "$work/finalized-review.md" --outcomes-subset
+```
+
+The example reports `Matched 1 of 4 row report keys. Excluded 3 without outcomes.`
 
 ### Run the weekly handoff from start to finish
 

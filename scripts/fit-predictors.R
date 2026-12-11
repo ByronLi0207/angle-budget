@@ -76,19 +76,20 @@ fit_numeric <- function(values, decimal_comma = FALSE) {
   parsed
 }
 
-read_fit_batch <- function(path, fit, keys = character(), decimal_comma = FALSE) {
+read_fit_batch <- function(path, fit, keys = character(), decimal_comma = FALSE, separator = ",") {
   invalid_csv <- function(line, column, reason) {
     stop(sprintf("%s: line %d, column %s: %s", encodeString(path), line, column, reason),
          call. = FALSE)
   }
-  lines <- read_csv_lines(path, invalid_csv)
+  lines <- read_csv_lines(path, invalid_csv, separator)
   nonblank <- which(nzchar(trimws(lines)))
   if (!length(nonblank)) invalid_csv(1L, 1L, "missing CSV header. Add a row with column names.")
   read_record <- function(line) {
     end <- line
     text <- lines[line]
     repeat {
-      fields <- parse_csv_record(text, line, invalid_csv, keep_spaces = TRUE, allow_incomplete = end < length(lines))
+      fields <- parse_csv_record(text, line, invalid_csv, keep_spaces = TRUE,
+                                 allow_incomplete = end < length(lines), separator = separator)
       if (!is.null(fields)) return(list(fields = fields, end = end))
       end <- end + 1L
       text <- paste(text, lines[end], sep = "\n")
@@ -110,7 +111,7 @@ read_fit_batch <- function(path, fit, keys = character(), decimal_comma = FALSE)
   for (line in candidates) {
     if (line <= end) next
     record <- read_record(line)
-    check_csv_width(record$fields, headers, line, invalid_csv)
+    check_csv_width(record$fields, headers, line, invalid_csv, separator)
     count <- count + 1L
     records[[count]] <- record$fields
     data_lines[count] <- line

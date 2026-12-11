@@ -2,7 +2,7 @@ nonzero_numeric_literal <- function(text) {
   grepl("^[+-]?(?:0[xX][0-9A-Fa-f.]*[1-9A-Fa-f]|[0-9.]*[1-9])", text, perl = TRUE)
 }
 
-read_csv_lines <- function(path, invalid) {
+read_csv_lines <- function(path, invalid, separator = ",") {
   lines <- withCallingHandlers(
     readLines(path, encoding = "UTF-8"),
     warning = function(warning) {
@@ -12,17 +12,20 @@ read_csv_lines <- function(path, invalid) {
     }
   )
   bad_encoding <- match(FALSE, validUTF8(lines))
-  if (!is.na(bad_encoding)) parse_csv_record(lines[bad_encoding], bad_encoding, invalid, use_bytes = TRUE)
+  if (!is.na(bad_encoding)) {
+    parse_csv_record(lines[bad_encoding], bad_encoding, invalid, use_bytes = TRUE, separator = separator)
+  }
   # readLines() can leave the BOM in place in a non-UTF-8 locale.
   if (length(lines) && startsWith(lines[1L], "\ufeff")) lines[1L] <- substring(lines[1L], 2L, nchar(lines[1L]))
   lines
 }
 
 parse_csv_record <- function(text, line, invalid, keep_spaces = FALSE, use_bytes = FALSE,
-                             allow_incomplete = FALSE) {
-  # The leading comma and contiguous match anchor include empty and trailing fields.
-  record <- paste0(",", text)
-  pattern <- '\\G,[ \t]*(?:"(?:[^"]|"")*"|[^",]*)[ \t]*(?=,|\\z)'
+                             allow_incomplete = FALSE, separator = ",") {
+  # The leading separator and contiguous match anchor include empty and trailing fields.
+  record <- paste0(separator, text)
+  pattern <- sprintf('\\G%s[ \t]*(?:"(?:[^"]|"")*"|[^"%s]*)[ \t]*(?=%s|\\z)',
+                     separator, separator, separator)
   fields <- regmatches(record, gregexpr(pattern, record, perl = TRUE, useBytes = use_bytes))[[1L]]
   if (use_bytes) {
     column <- match(FALSE, validUTF8(fields), nomatch = length(fields) + 1L)
@@ -32,7 +35,7 @@ parse_csv_record <- function(text, line, invalid, keep_spaces = FALSE, use_bytes
   if (consumed != nchar(record)) {
     if (allow_incomplete) {
       rest <- substring(record, consumed + 1L, nchar(record))
-      if (grepl('\\A,[ \t]*"(?:[^"]|"")*\\z', rest, perl = TRUE)) return(NULL)
+      if (grepl(paste0('\\A', separator, '[ \t]*"(?:[^"]|"")*\\z'), rest, perl = TRUE)) return(NULL)
     }
     line <- line + sum(lengths(regmatches(fields, gregexpr("\n", fields, fixed = TRUE))))
     invalid(line, length(fields) + 1L,
@@ -54,16 +57,20 @@ csv_column_label <- function(header, index) {
   sprintf("%d (%s)", index, encodeString(header[index], quote = "'"))
 }
 
-check_csv_width <- function(fields, header, line, invalid) {
+check_csv_width <- function(fields, header, line, invalid, separator = ",") {
   width <- length(fields)
+  delimiters <- if (separator == ";") "semicolons" else "commas"
   if (width < length(header)) {
     invalid(line, csv_column_label(header, width + 1L),
             sprintf(paste("expected %d fields but found %d. Check the row for a missing value or separator.",
-                          "Use commas to keep empty metadata fields in place, including at the end of the row."),
-                    length(header), width))
+                          "Use %s to keep empty metadata fields in place, including at the end of the row."),
+                    length(header), width, delimiters))
   }
   if (width > length(header)) {
-    invalid(line, length(header) + 1L, "unexpected field. Match the header width and quote numbers containing commas.")
+    reason <- if (separator == ";") {
+      "unexpected field. Match the header width and quote fields containing semicolons."
+    } else "unexpected field. Match the header width and quote numbers containing commas."
+    invalid(line, length(header) + 1L, reason)
   }
 }
 

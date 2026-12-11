@@ -58,7 +58,8 @@ populated_columns <- function(columns) {
   columns[vapply(columns, function(values) any(nzchar(trimws(values))), FALSE)]
 }
 
-weekly_review <- function(rows_path, outcomes_path, keep, group_by, labels, outcomes_day_first = FALSE) {
+weekly_review <- function(rows_path, outcomes_path, keep, group_by, labels, outcomes_day_first = FALSE,
+                          outcomes_subset = FALSE) {
   rows <- read_weekly_csv(rows_path, weekly_variance_column, c("Comparison group", "Variance units"))
   outcomes <- read_weekly_csv(outcomes_path, c("forecast_packs", "actual_packs"),
                               text_columns = names(keep), day_first = outcomes_day_first)
@@ -92,10 +93,12 @@ weekly_review <- function(rows_path, outcomes_path, keep, group_by, labels, outc
       encodeString(other_path), source$week[row], store, sku, guidance
     ))
   }
-  missing_outcome <- match(TRUE, is.na(linked))
-  if (!is.na(missing_outcome)) unmatched(rows, missing_outcome, outcomes_path)
+  included <- !is.na(linked)
+  missing_outcome <- match(FALSE, included)
+  if (!outcomes_subset && !is.na(missing_outcome)) unmatched(rows, missing_outcome, outcomes_path)
   missing_row <- match(FALSE, seq_along(outcomes$join_key) %in% linked)
   if (!is.na(missing_row)) unmatched(outcomes, missing_row, rows_path)
+  linked <- linked[included]
   forecast <- outcomes$values[linked, "forecast_packs"]
   actual <- outcomes$values[linked, "actual_packs"]
   signed_error <- forecast - actual
@@ -105,10 +108,11 @@ weekly_review <- function(rows_path, outcomes_path, keep, group_by, labels, outc
                      "absolute error is too large. Check that both counts are in packs.")
   }
 
-  detail <- data.frame(rows$keys[weekly_key_columns], Group = unname(labels[group_order]),
+  detail <- data.frame(rows$keys[included, weekly_key_columns, drop = FALSE],
+                       Group = unname(labels[group_order[included]]),
                        forecast_packs = forecast, actual_packs = actual, error_packs = signed_error,
                        check.names = FALSE)
-  detail[["Training-noise variance"]] <- variance
+  detail[["Training-noise variance"]] <- variance[included]
   detail[["Variance units"]] <- "(packs)^2"
   breakdown <- NULL
   if (length(keep)) {
@@ -126,7 +130,12 @@ weekly_review <- function(rows_path, outcomes_path, keep, group_by, labels, outc
     selected <- populated_columns(selected)
     detail[names(selected)] <- selected
   }
-  list(detail = detail, week = rows$week, group_order = group_order, breakdown = breakdown)
+  coverage <- if (outcomes_subset) {
+    sprintf("Matched %d of %d row report keys. Excluded %d without outcomes.",
+            length(linked), length(included), sum(!included))
+  }
+  list(detail = detail, week = rows$week[included], group_order = group_order[included],
+       breakdown = breakdown, coverage = coverage)
 }
 
 weekly_summary <- function(review, breakdown_label = NULL) {
@@ -221,7 +230,7 @@ markdown_table_lines <- function(rows, format_number = report_number) {
     table_row(as.list(rep("---", ncol(rows)))), table_row(columns))
 }
 
-weekly_markdown_lines <- function(tables, rows_path, outcomes_path, top, labels) {
+weekly_markdown_lines <- function(tables, rows_path, outcomes_path, top, labels, coverage) {
   format_number <- function(values) {
     rounded <- round(values, digits = 1L)
     rounded[rounded == 0] <- 0  # Avoid displaying negative zero.
@@ -230,6 +239,7 @@ weekly_markdown_lines <- function(tables, rows_path, outcomes_path, top, labels)
   lines <- c("# Weekly forecast report", "",
              sprintf("Inputs are %s and %s.", escape_markdown_cell(basename(rows_path)),
                      escape_markdown_cell(basename(outcomes_path))), "",
+             if (length(coverage)) c(coverage, ""),
              "Errors are in packs. Variances are in (packs)^2.",
              "Signed error is forecast minus actual. The error list ranks rows by absolute error.",
              "Net error is 100 times the total signed error divided by total actuals for each week and group.",
@@ -311,14 +321,15 @@ weekly_report_main <- function(args) {
   }
   options <- list()
   flags <- args[-(1:3)]
+  switches <- c("--summary", "--outcomes-day-first", "--outcomes-subset")
   while (length(flags)) {
     flag <- flags[1L]
-    if (!flag %in% c("--summary", "--outcomes-day-first", "--top", "--keep-columns", "--group-by",
+    if (!flag %in% c(switches, "--top", "--keep-columns", "--group-by",
                      "--holdout-label", "--baseline-label")) {
       stop("unknown weekly report option ", flag, ". Run with --help.", call. = FALSE)
     }
     if (!is.null(options[[flag]])) stop(flag, " may only be supplied once.", call. = FALSE)
-    if (flag %in% c("--summary", "--outcomes-day-first")) {
+    if (flag %in% switches) {
       options[[flag]] <- TRUE
       flags <- flags[-1L]
       next
@@ -385,7 +396,8 @@ weekly_report_main <- function(args) {
     stop("weekly report would overwrite an input file. Choose a different output path.", call. = FALSE)
   }
   review <- weekly_review(args[1L], args[2L], keep, group_by, labels,
-                          outcomes_day_first = isTRUE(options[["--outcomes-day-first"]]))
+                          outcomes_day_first = isTRUE(options[["--outcomes-day-first"]]),
+                          outcomes_subset = isTRUE(options[["--outcomes-subset"]]))
   summary <- weekly_summary(review, if (summary_csv) breakdown_label)
   lines <- if (summary_csv) {
     table <- summary[c(names(summary)[1L], "Group", breakdown_label, "Rows", "RMSE", "WAPE (%)")]
@@ -399,7 +411,7 @@ weekly_report_main <- function(args) {
     }
     extra_columns <- intersect(unname(keep), names(review$detail))
     tables <- c(tables, weekly_rankings(review$detail, top, extra_columns))
-    weekly_markdown_lines(tables, args[1L], args[2L], top, labels)
+    weekly_markdown_lines(tables, args[1L], args[2L], top, labels, review$coverage)
   }
   write_weekly_report(path, format, lines)
   worst <- which.max(summary$RMSE)
@@ -415,7 +427,7 @@ weekly_report_main <- function(args) {
             report_number(summary$RMSE[worst]), summary$Group[worst], summary$week_start[worst],
             sum(summary$Rows))
   }
-  writeLines(enc2utf8(conclusion), useBytes = TRUE)
+  writeLines(enc2utf8(c(conclusion, review$coverage)), useBytes = TRUE)
   cat(if (summary_csv) "Wrote weekly summary to " else "Wrote weekly report to ",
       encodeString(args[3L]), ".\n", sep = "")
 }
