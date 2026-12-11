@@ -7,7 +7,7 @@ Follow the [installation steps](../README.md#install) and run the commands from 
 - Use the actual numeric design matrices from the model. Apply the training units, centering, scaling and encoding to each file. Include the same intercept column if the model used one.
 - Keep only numeric feature columns in the training file. The holdout and any baseline must contain the same features. Feature names match after trimming spaces and ignoring case. Column order can differ.
 - Without `--baseline`, remove metadata from the holdout file. With `--baseline`, the holdout and baseline may keep extra columns. Use `--rows` and `--keys` to include selected metadata in the row report.
-- Use UTF-8 CSVs with headers and one record per line. Match each data row's field count to the header. Use commas to keep empty metadata fields in place, including at the end of a row. Resolve missing feature values. A blank data line in a one-column CSV is a missing value.
+- Use UTF-8 CSVs with headers and one record per line. Match each row's field count to the header, including empty fields at the end. The reader ignores unnamed trailing columns whose values are all blank. Resolve missing feature values. A blank data line in a one-column CSV is a missing value.
 - Use decimal points and quote numbers with thousands commas, such as `"1,024.5"`.
 
 ## Export model matrices from a saved R fit
@@ -217,8 +217,8 @@ The report lists the input files, units, and list size above the tables. Markdow
 
 **Largest errors** ranks by absolute error and shows forecast minus actual. The first row is `2026-11-30`, `002`, `SKU-COFFEE-340G` at +132 packs. The first row under **Largest variances** is `11/30/2026`, `019`, `SKU-PASTA-500G` at 69 packs squared. Each list covers the full export, with up to 10 rows. Add `--top N` to change the size. Ties follow the order in the row report.
 
-- For your own data, make the first CSV with `--rows row-review.csv --keys week_start,store_id,sku --response-unit packs` in the batch comparison above. Export `forecast_packs` and `actual_packs` for those same three keys in the second CSV. Keep one row for each key in both files.
-- Headers can differ in case and surrounding spaces. Dates can use `YYYY-MM-DD`, `YYYY/MM/DD`, or month-first `M/D/YYYY`. Store and SKU codes match as case-sensitive text after trimming outer spaces. The lists keep the original keys from the row report.
+- For your own data, make the first CSV with `--rows row-review.csv --keys week_start,store_id,sku --response-unit packs` in the batch comparison above. Use the actual batch headers in `--keys`, for example `--keys 'Week Start,Store ID,SKU'`. Export `forecast_packs` and `actual_packs` for the same keys in the second CSV. Keep one row per key in each file. Restore missing forecasts or actuals from the source, or omit that key from both CSVs.
+- Headers can differ in case and surrounding spaces. Weekly inputs also accept `Week Start`, `Store ID`, `Forecast Packs`, and `Actual Packs`. Dates can use `YYYY-MM-DD`, `YYYY/MM/DD`, or month-first `M/D/YYYY`. Convert day-first exports using the source locale and save dates as `YYYY-MM-DD` in both inputs. For example, UK `07/12/2026` becomes `2026-12-07`. Store and SKU codes match as case-sensitive text after trimming outer spaces. The lists keep the original keys from the row report.
 
 Use a `.csv` output path for an Excel import. Each matched key has one row with its group, forecast, actual, signed error, variance, and variance units. The CSV keeps the row report order and includes every match. Import the three key columns as Text to preserve leading zeros and date spellings.
 

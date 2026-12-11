@@ -174,6 +174,22 @@ run_tests <- function() {
   stopifnot(identical(report(holdout = "clean.csv"), report(holdout = "export.csv")))
   cat("PASS shift accepts BOM, CRLF, blank lines, reordered headings and quoted thousands\n")
 
+  training_tail <- c("\ufeffFlow,Current,,", "2,0,,", "0,1,,")
+  holdout_tail <- c('Current,Flow,""', '1,2,""')
+  writeLines(training_tail, "training tail.csv", useBytes = TRUE)
+  writeLines(holdout_tail, "holdout tail.csv")
+  writeLines(c("Flow,Current", "2,0", "0,1"), "training without tail.csv")
+  writeLines(c("Current,Flow", "1,2"), "holdout without tail.csv")
+  stopifnot(identical(report("training tail.csv", "holdout tail.csv"),
+                      report("training without tail.csv", "holdout without tail.csv")))
+  writeLines(c(training_tail[1:2], "0,1,,note"), "populated tail.csv", useBytes = TRUE)
+  expect_error("populated tail.csv.*line 3, column 4.*unnamed.*name.*remove",
+               training = "populated tail.csv", holdout = "holdout tail.csv")
+  writeLines(c("Current,,Flow", "1,,2"), "unnamed middle.csv")
+  expect_error("unnamed middle.csv.*line 1, column 2.*name.*remove",
+               training = "training tail.csv", holdout = "unnamed middle.csv")
+  cat("PASS shift ignores blank unnamed tail columns and locates unnamed columns that need repair\n")
+
   # Three-row groups cross the parser's batch boundary.
   plain_rows <- c(" +.3e1, +1., -0e-400 ", "", "6,4,+2.25E+3", "10,7,-8e3")
   quoted_rows <- c('1,"0",3', '4,"2,250",6', '7,"-8,000",10')
@@ -583,6 +599,17 @@ run_tests <- function() {
   near_report_number(weekly[["Training-noise variance"]], c(0.25, 1250.5, 4.5, 6.75, 8.5, 1250.5, 0.5))
   cat("PASS weekly CSV joins every row in source order with forecasts, actuals and signed errors\n")
 
+  excel_rows <- "Excel row report.csv"
+  excel_outcomes <- "Excel outcomes.csv"
+  excel_weekly <- "Excel weekly report.csv"
+  write_export(c("Week Start,Store ID,SKU,Comparison group,Prediction variance from training noise,Variance units",
+                 rows), excel_rows)
+  write_export(c("Actual Packs,SKU,Week Start, Forecast Packs ,Store ID,",
+                 paste0(outcomes, ",")), excel_outcomes)
+  check_weekly_output(weekly_report(excel_weekly, excel_rows, excel_outcomes), excel_weekly)
+  stopifnot(identical(read_utf8_csv(excel_weekly), weekly))
+  cat("PASS weekly CSV accepts spaced Excel headers and an empty trailing column\n")
+
   weekly_dates <- rep(c("2026-10-05", "2026-10-12"), each = 2L)
   weekly_groups <- rep(c("Holdout", "Baseline"), 2L)
   summary_measures <- c("Rows", "Average training-noise variance", "RMSE", "Net error (%)", "WAPE (%)")
@@ -836,6 +863,20 @@ run_tests <- function() {
                c(input_outcome, "2026-10-05,001,a01,13,9"), 4L, "week_start|key", "unmatched|no matching|no match")
   cat("PASS weekly report rejects duplicates and unmatched keys on either side without replacing output\n")
 
+  day_first_hint <- "convert day-first dates to YYYY-MM-DD"
+  data_failure(bad_rows, weekly_header, sub("2026-10-05", "30/11/2026", input_row),
+               3L, "week_start", paste0("30/11/2026.*", day_first_hint))
+  cat("PASS weekly report explains how to convert an invalid day-first date\n")
+
+  writeLines(c(weekly_header, sub("2026-10-05", "05/10/2026", input_row)), bad_rows)
+  writeLines(c(outcomes_header, input_outcome, sub("10/5/2026", "05/10/2026", input_outcome)), bad_actuals)
+  unmatched_date_patterns <- c("no matching key", "week 2026-05-10", "001", "A01", day_first_hint)
+  expect_weekly_failure(weekly_report(failure_csv, bad_rows, simple_actuals),
+                        c(bad_rows, "line 2, column", simple_actuals, unmatched_date_patterns))
+  expect_weekly_failure(weekly_report(failure_csv, simple_rows, bad_actuals),
+                        c(bad_actuals, "line 3, column", simple_rows, unmatched_date_patterns))
+  cat("PASS weekly unmatched keys show the interpreted date and how to convert day-first exports\n")
+
   data_failure(bad_rows, weekly_header, "2/29/2025,001,A01,holdout,4,(packs)^2", 3L, "week_start", "date")
   data_failure(bad_actuals, outcomes_header, "2026/04/31,001,A01,12,9", 3L, "week_start", "date")
   data_failure(bad_rows, weekly_header, sub("A01", " ", input_row), 3L, "sku", "missing|empty|blank")
@@ -853,6 +894,12 @@ run_tests <- function() {
   expect_weekly_failure(weekly_report(failure_csv, simple_rows, bad_actuals),
                         c(bad_actuals, "line 2, column", "actual_packs", "missing|required"))
   cat("PASS weekly report locates invalid calendar dates, missing columns and malformed data\n")
+
+  writeLines(c(outcomes_header, sub(",9$", ",", input_outcome)), bad_actuals)
+  expect_weekly_failure(weekly_report(failure_csv, simple_rows, bad_actuals),
+                        c(bad_actuals, "line 2, column 5", "actual_packs", "missing value",
+                          "original value", "remove this key from both weekly CSVs"))
+  cat("PASS weekly missing actuals explain how to preserve the one-to-one join\n")
 
   stopifnot(any(grepl("--weekly-report", help, fixed = TRUE)))
   stopifnot(any(grepl("--keep-columns", help, fixed = TRUE)))

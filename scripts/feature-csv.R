@@ -3,7 +3,8 @@ nonzero_numeric_literal <- function(text) {
 }
 
 read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_keys = NULL,
-                             report_input = FALSE, text_columns = character(), allow_empty = FALSE) {
+                             report_input = FALSE, text_columns = character(), allow_empty = FALSE,
+                             column_aliases = character()) {
   file_label <- encodeString(path)
   invalid <- function(line, column, reason) {
     stop(sprintf("%s: line %d, column %s: %s", file_label, line, column, reason),
@@ -55,29 +56,39 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_key
   column_label <- function(index) {
     sprintf("%d (%s)", index, encodeString(header[index], quote = "'"))
   }
-  blank <- match("", header)
-  if (!is.na(blank)) invalid(header_line, blank, "missing feature name. Name this column.")
-  keys <- tolower(header)
+  named <- which(nzchar(header))
+  unnamed <- which(!nzchar(header))
+  if (!length(named) || (length(unnamed) && unnamed[1L] < tail(named, 1L))) {
+    invalid(header_line, unnamed[1L], "missing column name. Name this column or remove it from the CSV.")
+  }
+  keys <- tolower(header[named])
   duplicate <- anyDuplicated(keys)
   if (duplicate > 0L) {
     invalid(header_line, column_label(duplicate), "duplicate feature name. Use a unique name for each feature.")
   }
 
-  if (is.null(expected)) expected <- header
-  positions <- match(tolower(expected), keys)
+  if (is.null(expected)) expected <- header[named]
+  match_columns <- function(columns) {
+    columns <- tolower(columns)
+    positions <- match(columns, keys)
+    unmatched <- is.na(positions)
+    positions[unmatched] <- match(column_aliases[columns[unmatched]], keys)
+    positions
+  }
+  positions <- match_columns(expected)
   missing <- match(TRUE, is.na(positions))
   if (!is.na(missing)) {
     reason <- if (report_input) "missing required column. Add it to the CSV export." else
       "missing required feature. Use the same feature names in both files."
     invalid(header_line, encodeString(expected[missing], quote = "'"), reason)
   }
-  extra <- match(FALSE, seq_along(header) %in% positions)
+  extra <- match(FALSE, named %in% positions)
   if (!allow_extra && !is.na(extra)) {
     invalid(header_line, column_label(extra),
             "unexpected feature. Remove metadata or include the numeric feature in both files.")
   }
   text_names <- c(row_keys, text_columns)
-  text_positions <- match(tolower(text_names), keys)
+  text_positions <- c(match_columns(row_keys), match(tolower(text_columns), keys))
   missing_text <- match(TRUE, is.na(text_positions))
   if (!is.na(missing_text)) {
     reason <- if (missing_text > length(row_keys)) {
@@ -107,7 +118,11 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_key
     "\\A[+-]?(?:", integer, "(?:\\.[0-9]*)?|\\.[0-9]+)",
     "(?:[Ee][+-]?[0-9]+)?\\z"
   )
-  missing_value <- "missing value. Supply a decimal number or remove the incomplete row."
+  missing_value <- if (report_input) {
+    "missing value. Supply the original value as a decimal number, or remove this key from both weekly CSVs."
+  } else {
+    "missing value. Supply a decimal number or remove the incomplete row."
+  }
 
   parse_plain <- function(records) {
     # Split ordinary numeric rows together. The appended comma preserves an empty last field.
@@ -128,7 +143,7 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_key
   starts <- if (length(data_lines)) seq.int(1L, length(data_lines), by = batch_size) else integer()
   for (start in starts) {
     rows <- start:min(start + batch_size - 1L, length(data_lines))
-    plain <- if (!length(text_names)) parse_plain(lines[data_lines[rows]])
+    plain <- if (!length(text_names) && !length(unnamed)) parse_plain(lines[data_lines[rows]])
     if (!is.null(plain)) {
       result[rows, ] <- plain[, output_order, drop = FALSE]
       next
@@ -145,6 +160,11 @@ read_feature_csv <- function(path, expected = NULL, allow_extra = FALSE, row_key
       }
       if (width > length(header)) {
         invalid(line, length(header) + 1L, "unexpected field. Match the header width and quote numbers containing commas.")
+      }
+      populated <- match(TRUE, nzchar(trimws(fields[unnamed])))
+      if (!is.na(populated)) {
+        invalid(line, unnamed[populated],
+                "unnamed trailing column contains data. Name the column in the header or remove it from the CSV.")
       }
       if (length(row_keys)) {
         blank_key <- match("", trimws(fields[text_positions[seq_along(row_keys)]]))

@@ -1,6 +1,8 @@
 # Export row variances and join them to a retail forecast export in packs.
 weekly_key_columns <- c("week_start", "store_id", "sku")
 weekly_variance_column <- "Prediction variance from training noise"
+weekly_column_aliases <- c(week_start = "week start", store_id = "store id",
+                           forecast_packs = "forecast packs", actual_packs = "actual packs")
 weekly_group_labels <- c(holdout = "Holdout", baseline = "Baseline")
 weekly_reserved_columns <- c(weekly_key_columns, "Group", "forecast_packs", "actual_packs", "error_packs",
                              "Training-noise variance", "Variance units", "Signed error")
@@ -20,7 +22,7 @@ weekly_dates <- function(values) {
 read_weekly_csv <- function(path, numbers, labels = character(), text_columns = character()) {
   values <- read_feature_csv(path, numbers, allow_extra = TRUE,
                             row_keys = c(weekly_key_columns, labels), report_input = TRUE,
-                            text_columns = text_columns)
+                            text_columns = text_columns, column_aliases = weekly_column_aliases)
   keys <- attr(values, "row_keys")
   lines <- attr(values, "data_lines")
   invalid <- function(row, column, reason) {
@@ -30,8 +32,11 @@ read_weekly_csv <- function(path, numbers, labels = character(), text_columns = 
   week <- weekly_dates(keys$week_start)
   bad_date <- match(TRUE, is.na(week))
   if (!is.na(bad_date)) {
-    invalid(bad_date, "'week_start'",
-            "invalid date. Use a calendar date as YYYY-MM-DD, YYYY/MM/DD, or M/D/YYYY (month first).")
+    date <- encodeString(trimws(keys$week_start[bad_date]), quote = "'")
+    invalid(bad_date, "'week_start'", paste(
+      "invalid date", paste0(date, "."),
+      "Use YYYY-MM-DD, YYYY/MM/DD, or M/D/YYYY (month first). Convert day-first dates to YYYY-MM-DD."
+    ))
   }
   store <- enc2utf8(trimws(keys$store_id))
   sku <- enc2utf8(trimws(keys$sku))
@@ -70,17 +75,19 @@ weekly_review <- function(rows_path, outcomes_path, keep, group_by, labels) {
   }
 
   linked <- match(rows$join_key, outcomes$join_key)
+  unmatched <- function(source, row, other_path) {
+    store <- encodeString(trimws(source$keys$store_id[row]), quote = "'")
+    sku <- encodeString(trimws(source$keys$sku[row]), quote = "'")
+    source$invalid(row, "'week_start, store_id, sku'", sprintf(
+      paste("no matching key in %s for week %s, store %s, and SKU %s.",
+            "Match all three keys in both CSVs. Convert day-first dates to YYYY-MM-DD."),
+      encodeString(other_path), source$week[row], store, sku
+    ))
+  }
   missing_outcome <- match(TRUE, is.na(linked))
-  join_columns <- "'week_start, store_id, sku'"
-  if (!is.na(missing_outcome)) {
-    rows$invalid(missing_outcome, join_columns,
-                 paste0("no matching key in ", encodeString(outcomes_path), ". Match all three keys in both CSVs."))
-  }
+  if (!is.na(missing_outcome)) unmatched(rows, missing_outcome, outcomes_path)
   missing_row <- match(FALSE, seq_along(outcomes$join_key) %in% linked)
-  if (!is.na(missing_row)) {
-    outcomes$invalid(missing_row, join_columns,
-                     paste0("no matching key in ", encodeString(rows_path), ". Match all three keys in both CSVs."))
-  }
+  if (!is.na(missing_row)) unmatched(outcomes, missing_row, rows_path)
   forecast <- outcomes$values[linked, "forecast_packs"]
   actual <- outcomes$values[linked, "actual_packs"]
   signed_error <- forecast - actual
