@@ -19,7 +19,7 @@ cd angle-budget
 Rscript --vanilla scripts/assess-shift.R examples/line-training.csv examples/line-holdout.csv 1
 ```
 
-This example uses the default training-noise variance of `1`.
+The `1` after the two CSV paths selects one leading direction (`K`). The optional fourth argument sets the training-noise variance, which defaults to `1`. With `--baseline`, an optional number after the two CSV paths sets the training-noise variance, as `144` does in the row-report command below.
 
 ```text
 Average prediction variance from training noise is 0.381136960095 on these holdout rows (squared response units).
