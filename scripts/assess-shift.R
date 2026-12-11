@@ -399,6 +399,7 @@ main <- function(args) {
       "per-row variances with the listed key columns from both batches.",
       "Use --response-unit UNIT to label squared units (for example, packs).",
       "--weekly-report joins saved row variances to forecasts and actuals in packs.",
+      "Group labels follow the row report's Holdout and Baseline roles.",
       "Use .md for a summary and rankings or .csv for all matched rows.",
       "--top sets the size of each Markdown ranking (default 10).",
       "--keep-columns adds selected outcomes columns to the CSV or rankings.",

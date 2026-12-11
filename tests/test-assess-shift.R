@@ -550,13 +550,17 @@ run_tests <- function() {
               file.exists(path))
   }
   read_weekly <- function(path) {
-    read.csv(path, check.names = FALSE, colClasses = "character", fileEncoding = "UTF-8-BOM")
+    lines <- readLines(path, encoding = "UTF-8")
+    lines[1L] <- sub("^\ufeff", "", lines[1L])
+    read.csv(text = lines, check.names = FALSE, colClasses = "character", encoding = "UTF-8")
   }
   near_report_number <- function(actual, expected) {
     stopifnot(length(actual) == length(expected), all(abs(as.numeric(actual) - expected) < 0.00051))
   }
   top_two <- c("--top", "2")
-  check_weekly_output(weekly_report(flags = top_two), output_csv)
+  csv_result <- weekly_report(flags = top_two)
+  check_weekly_output(csv_result, output_csv)
+  stopifnot(grepl("(Holdout, 2026-10-05)", csv_result[1L], fixed = TRUE))
   output_bytes <- readBin(output_csv, "raw", file.size(output_csv))
   stopifnot(identical(output_bytes[seq_len(3L)], as.raw(c(239L, 187L, 191L))),
             identical(which(output_bytes == as.raw(13L)) + 1L, which(output_bytes == as.raw(10L))))
@@ -567,7 +571,7 @@ run_tests <- function() {
                                            "10/5/2026", "2026/10/12", "2026-10-12")),
             identical(weekly$store_id, c(" 007 ", "008", "007", "007", "009", "010", "010")),
             identical(weekly$sku, c(accented_sku, "B02", "C03", "D04", "E05", "F06", "G07")),
-            identical(weekly$Group, c("Promotion", "Regular", "Promotion", "Promotion", "Regular", "Regular", "Promotion")),
+            identical(weekly$Group, c("Holdout", "Baseline", "Holdout", "Holdout", "Baseline", "Baseline", "Holdout")),
             identical(weekly[["Variance units"]], rep("(packs)^2", 7L)))
   near_report_number(weekly$forecast_packs, c(1034.5, 10, 50, 50, 100, 18, 12.5))
   near_report_number(weekly$actual_packs, c(1004.5, 9, 30, 80, 104, 16.5, 12))
@@ -576,10 +580,12 @@ run_tests <- function() {
   cat("PASS weekly CSV joins every row in source order with forecasts, actuals and signed errors\n")
 
   weekly_dates <- rep(c("2026-10-05", "2026-10-12"), each = 2L)
-  weekly_groups <- rep(c("Promotion", "Regular"), 2L)
+  weekly_groups <- rep(c("Holdout", "Baseline"), 2L)
   summary_measures <- c("Rows", "Average training-noise variance", "RMSE", "Net error (%)", "WAPE (%)")
 
-  check_weekly_output(weekly_report(output_md, flags = top_two), output_md)
+  markdown_result <- weekly_report(output_md, flags = top_two)
+  check_weekly_output(markdown_result, output_md)
+  stopifnot(grepl("(Holdout, 2026-10-05)", markdown_result[1L], fixed = TRUE))
   weekly_markdown <- readLines(output_md, encoding = "UTF-8")
   markdown_table <- function(column_names, size, lines = weekly_markdown) {
     table_lines <- grep("^\\|", lines, value = TRUE)
@@ -608,11 +614,12 @@ run_tests <- function() {
   error_table <- markdown_table(error_columns, 2L)
   variance_table <- markdown_table(variance_columns, 2L)
   stopifnot(identical(unname(error_table[, 1:4]),
-                      cbind(c("10/12/2026", "2026-10-05"), rep("Promotion", 2L),
+                      cbind(c("10/12/2026", "2026-10-05"), rep("Holdout", 2L),
                             rep("007", 2L), c("Cr\u00e8me\\|A", "D04"))),
             identical(unname(variance_table[, 1:4]),
-                      cbind(c("2026/10/05", "2026/10/12"), rep("Regular", 2L),
+                      cbind(c("2026/10/05", "2026/10/12"), rep("Baseline", 2L),
                             c("008", "010"), c("B02", "F06"))))
+  cat("PASS weekly reports use Holdout and Baseline in console, CSV and Markdown\n")
   near_report_number(error_table[, 5L], c(30, -30))
   near_report_number(variance_table[, 5L], c(1250.5, 1250.5))
   report_in_c_locale <- function(path, actuals = outcomes_path, flags = top_two) {
@@ -786,7 +793,7 @@ run_tests <- function() {
   example_errors <- markdown_table(c(error_columns, "Stockout hours", "Forecast run ID"), 4L, example_markdown)
   stopifnot(all(example_summary[, 3L] == "1"),
             identical(unname(example_errors[1L, ]),
-                      c("2026-10-05", "Promotion", "S01", "SKU-02", "27", "18", "RUN-2026-10-02")))
+                      c("2026-10-05", "Holdout", "S01", "SKU-02", "27", "18", "RUN-2026-10-02")))
   cat("PASS bundled demand design files and actuals chain to a four-row weekly handoff\n")
 }
 

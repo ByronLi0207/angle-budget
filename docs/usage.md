@@ -168,20 +168,22 @@ Rscript --vanilla scripts/assess-shift.R --weekly-report examples/weekly-rows.cs
 ```
 
 ```text
-Highest RMSE is 47.5955179963 packs (Regular, 2026-11-30) across 72 matched rows.
+Highest RMSE is 47.5955179963 packs (Baseline, 2026-11-30) across 72 matched rows.
 Wrote weekly report to weekly-review.md.
 ```
 
 The README command writes the same tables to `weekly.md` in the repository root.
 
+The `Group` column shows `Holdout` for the batch being checked and `Baseline` for the reference batch supplied with `--baseline`.
+
 The report lists the input files, units, and list size above the tables. Markdown tables show up to one decimal place. RMSE is in packs and average training-noise variance is in packs squared. Net error is 100 times the total signed error divided by total actuals for each week and group. With positive total actuals, positive net error means overforecasting. WAPE is 100 times the sum of absolute errors divided by total actuals for that week and group. WAPE needs positive total actuals. `NA` marks an undefined percentage.
 
 | week\_start | Group | Rows | Average training-noise variance | RMSE | Net error (%) | WAPE (%) |
 | --- | --- | --- | --- | --- | --- | --- |
-| 2026-11-23 | Promotion | 18 | 29.7 | 27.3 | -0.3 | 1.7 |
-| 2026-11-23 | Regular | 18 | 6.4 | 36.3 | -0.6 | 3.1 |
-| 2026-11-30 | Promotion | 18 | 34.1 | 18.6 | -0.1 | 1.5 |
-| 2026-11-30 | Regular | 18 | 6 | 47.6 | 0.8 | 4.2 |
+| 2026-11-23 | Holdout | 18 | 29.7 | 27.3 | -0.3 | 1.7 |
+| 2026-11-23 | Baseline | 18 | 6.4 | 36.3 | -0.6 | 3.1 |
+| 2026-11-30 | Holdout | 18 | 34.1 | 18.6 | -0.1 | 1.5 |
+| 2026-11-30 | Baseline | 18 | 6 | 47.6 | 0.8 | 4.2 |
 
 **Largest errors** ranks by absolute error and shows forecast minus actual. The first row is `2026-11-30`, `002`, `SKU-COFFEE-340G` at +132 packs. The first row under **Largest variances** is `11/30/2026`, `019`, `SKU-PASTA-500G` at 69 packs squared. Each list covers the full export, with up to 10 rows. Add `--top N` to change the size. Ties follow the order in the row report.
 
@@ -196,7 +198,7 @@ Rscript --vanilla scripts/assess-shift.R --weekly-report examples/weekly-rows.cs
 
 ```csv
 "week_start","store_id","sku","Group","forecast_packs","actual_packs","error_packs","Training-noise variance","Variance units"
-"11/23/2026","002","SKU-COFFEE-340G","Promotion",678,653,25,27.4530682675,"(packs)^2"
+"11/23/2026","002","SKU-COFFEE-340G","Holdout",678,653,25,27.4530682675,"(packs)^2"
 ```
 
 ### Run the weekly handoff from start to finish
@@ -212,15 +214,15 @@ Rscript --vanilla scripts/assess-shift.R --weekly-report row-review.csv examples
 Average prediction variance from training noise is 62.568 on the holdout and 37.8 on the baseline (difference 24.768 in (packs)^2, ratio 1.65523809524).
 Wrote row report to row-review.csv.
 Training noise variance is 144. Retained rank is 3.
-Highest RMSE is 27 packs (Promotion, 2026-10-05) across 4 matched rows.
+Highest RMSE is 27 packs (Holdout, 2026-10-05) across 4 matched rows.
 Wrote weekly report to weekly.md.
 ```
 
-The largest error was 27 packs on a promotion row with 18 stockout hours. The first row in **Largest errors** shows the keys and forecast run.
+The largest error was 27 packs on a holdout row with 18 stockout hours. The first row in **Largest errors** shows the keys and forecast run.
 
 | week\_start | Group | store\_id | sku | Signed error | Stockout hours | Forecast run ID |
 | --- | --- | --- | --- | --- | --- | --- |
-| 2026-10-05 | Promotion | S01 | SKU-02 | 27 | 18 | RUN-2026-10-02 |
+| 2026-10-05 | Holdout | S01 | SKU-02 | 27 | 18 | RUN-2026-10-02 |
 
 For a handoff with every row, use a CSV path in the second command.
 
@@ -230,7 +232,7 @@ Rscript --vanilla scripts/assess-shift.R --weekly-report row-review.csv examples
 
 ```csv
 "week_start","store_id","sku","Group","forecast_packs","actual_packs","error_packs","Training-noise variance","Variance units","Stockout hours","Forecast run ID"
-"2026-10-05","S01","SKU-02","Promotion",178,151,27,56.736,"(packs)^2","18","RUN-2026-10-02"
+"2026-10-05","S01","SKU-02","Holdout",178,151,27,56.736,"(packs)^2","18","RUN-2026-10-02"
 ```
 
 List the outcomes columns to keep in `--keep-columns`, separated by commas. Names match after trimming spaces and ignoring case. The report copies their values as text in the order you list them. A selected column is omitted from a table when every value in that table is blank. For Excel, import keys and run IDs as Text to preserve leading zeros.
@@ -274,6 +276,7 @@ Use --rows FILE.csv or --rows FILE.md with --keys COL1,COL2 to save
 per-row variances with the listed key columns from both batches.
 Use --response-unit UNIT to label squared units (for example, packs).
 --weekly-report joins saved row variances to forecasts and actuals in packs.
+Group labels follow the row report's Holdout and Baseline roles.
 Use .md for a summary and rankings or .csv for all matched rows.
 --top sets the size of each Markdown ranking (default 10).
 --keep-columns adds selected outcomes columns to the CSV or rankings.

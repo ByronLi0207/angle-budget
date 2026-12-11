@@ -1,6 +1,7 @@
 # Export row variances and join them to a retail forecast export in packs.
 weekly_key_columns <- c("week_start", "store_id", "sku")
 weekly_variance_column <- "Prediction variance from training noise"
+weekly_group_labels <- c(holdout = "Holdout", baseline = "Baseline")
 
 weekly_dates <- function(values) {
   values <- trimws(values)
@@ -50,8 +51,7 @@ populated_columns <- function(columns) {
 weekly_review <- function(rows_path, outcomes_path, keep) {
   rows <- read_weekly_csv(rows_path, weekly_variance_column, c("Comparison group", "Variance units"))
   outcomes <- read_weekly_csv(outcomes_path, c("forecast_packs", "actual_packs"), text_columns = names(keep))
-  groups <- c(holdout = "Promotion", baseline = "Regular")
-  group <- unname(groups[tolower(trimws(rows$keys[["Comparison group"]]))])
+  group <- unname(weekly_group_labels[tolower(trimws(rows$keys[["Comparison group"]]))])
   bad_group <- match(TRUE, is.na(group))
   if (!is.na(bad_group)) {
     rows$invalid(bad_group, "'Comparison group'", "invalid group. Use holdout or baseline from the row report.")
@@ -103,7 +103,8 @@ weekly_review <- function(rows_path, outcomes_path, keep) {
 }
 
 weekly_summary <- function(rows, week) {
-  week_groups <- unname(split(seq_len(nrow(rows)), paste(week, rows$Group)))
+  group_order <- match(rows$Group, weekly_group_labels)
+  week_groups <- unname(split(seq_len(nrow(rows)), paste(week, group_order)))
   first <- vapply(week_groups, `[`, 1L, 1L)
   absolute_error <- abs(rows$error_packs)
   rmse <- function(index) {
